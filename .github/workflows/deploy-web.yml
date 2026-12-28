@@ -25,19 +25,37 @@ jobs:
       - name: Dang web
         env:
           REPO_SLUG: ${{ github.repository }}
+          EVENT_NAME: ${{ github.event_name }}
         run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            if [ "$EVENT_NAME" != "workflow_dispatch" ]; then
+              echo "Chua cai CF_API_TOKEN trong GitHub Secrets -> bo qua deploy tu dong tren push."
+              exit 0
+            fi
+            echo "Loi: Chua co secret CF_API_TOKEN trong Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
           if [ -n "$CF_ACCOUNT_ID" ]; then export CLOUDFLARE_ACCOUNT_ID="$CF_ACCOUNT_ID"; fi
           NAME_FLAG=""
           if [ -n "$CF_WORKER_NAME" ]; then NAME_FLAG="--name $CF_WORKER_NAME"; fi
           npx --yes wrangler@4 deploy $NAME_FLAG --var "REPO:$REPO_SLUG"
       - name: Cai ma bi mat
         env:
+          EVENT_NAME: ${{ github.event_name }}
           GH_TOKEN: ${{ secrets.GH_PAT }}
           APP_PASSWORD: ${{ secrets.APP_PASSWORD }}
           CLAUDE_KEY: ${{ secrets.CLAUDE_KEY }}
           SUPADATA_KEY: ${{ secrets.SUPADATA_KEY }}
           ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
         run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            if [ "$EVENT_NAME" != "workflow_dispatch" ]; then
+              echo "Chua cai CF_API_TOKEN trong GitHub Secrets -> bo qua buoc day secret."
+              exit 0
+            fi
+            echo "Loi: Chua co secret CF_API_TOKEN trong Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
           if [ -n "$CF_ACCOUNT_ID" ]; then export CLOUDFLARE_ACCOUNT_ID="$CF_ACCOUNT_ID"; fi
           NAME_FLAG=""
           if [ -n "$CF_WORKER_NAME" ]; then NAME_FLAG="--name $CF_WORKER_NAME"; fi
