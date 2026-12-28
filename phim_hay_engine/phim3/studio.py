@@ -11,7 +11,11 @@ import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 from scipy.io import wavfile
 from scipy.signal import resample
-import imageio_ffmpeg
+try:
+    import imageio_ffmpeg
+    FF = imageio_ffmpeg.get_ffmpeg_exe()
+except Exception:
+    FF = os.environ.get("FFMPEG") or shutil.which("ffmpeg") or "ffmpeg"
 from pairing import Pairing, addresses
 
 import kho
@@ -29,7 +33,7 @@ for p in (CACHE, OUT):
 sys.path.insert(0, str(ROOT.parent / "phan_mem"))
 import am_thanh
 
-FF = imageio_ffmpeg.get_ffmpeg_exe()
+# FF is already resolved above with fallback to system ffmpeg
 F = 48000
 fps = 24
 c.setNumThreads(2)

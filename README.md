@@ -1,6 +1,24 @@
-# AI Video Studio (GitHub Actions + Cloudflare Workers)
+# AI Video Studio (Bản Web App chạy trực tiếp trên máy + GitHub/Cloudflare)
 
-Hệ thống tạo video tự động **5 chế độ** chạy hoàn toàn trên **GitHub Actions** (dựng video miễn phí trên máy chủ Ubuntu) và **Cloudflare Workers** (trang web điều khiển nhanh từ điện thoại / máy tính):
+Hệ thống tạo video tự động **5 chế độ** chạy **trực tiếp trên máy tính Windows** (không cần Cloudflare hay GitHub Actions), hoặc vẫn có thể deploy lên GitHub Actions + Cloudflare Workers bất cứ lúc nào:
+
+## Chạy trực tiếp trên máy tính (1 click)
+- **Hiện cửa sổ xem log**: nhấp đúp [Chay_Web_App.bat](Chay_Web_App.bat)
+- **Chạy ngầm không hiện cửa sổ đen**: nhấp đúp [Mo_Web_App_Ngam.vbs](Mo_Web_App_Ngam.vbs)
+- Trình duyệt tự mở tại `http://127.0.0.1:8788` (toàn bộ dữ liệu tạm, cache mô hình, và video xuất ra lưu gọn trong `local_data/` cạnh dự án để giữ sạch ổ `C:`).
+
+## Cấu hình máy tính để chạy tốt
+
+| Mức | CPU | RAM | GPU | Ổ cứng trống |
+|---|---|---|---|---|
+| **Tối thiểu** | 4 nhân (i5 đời 8 / Ryzen 5) | 8 GB | Không cần (dùng Chrome/Edge) | 10 GB trống |
+| **Khuyên dùng** | 8–14 nhân (i5-12400/14600K, Ryzen 7) | 16–32 GB | GPU rời / Intel Arc (tăng tốc vẽ Anime/HTML) | 30+ GB trống (nên đặt trên ổ D:) |
+
+> Với máy **Intel Core i5-14600K · 32 GB RAM · Intel Arc A770** có thể chạy mượt toàn bộ 5 chế độ video (song song nhiều khúc khung hình cho **Anime** và **Kịch tính**).
+
+---
+
+## 5 chế độ video tích hợp
 
 1. **Vẽ tay** (`/`) — Bảng trắng vẽ tay từng nét + bàn tay cầm bút không thương hiệu + phụ đề từng chữ + ảnh bìa tự động.
 2. **Kể chuyện / Người que** (`/ke-chuyen`) — Nhân vật người que hoạt hình, khung giải thích, chia đôi màn hình, bản dọc 9:16 & ngang 16:9.

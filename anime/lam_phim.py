@@ -14,9 +14,12 @@ log = lambda *a: print(*a, flush=True)
 def mo(p):
     a = ['--ignore-gpu-blocklist', '--allow-file-access-from-files', '--force-color-profile=srgb']; mt = dict(os.environ); mesa = glob.glob('/usr/share/vulkan/icd.d/lvp_icd*.json')
     if mesa: a += ['--use-angle=vulkan', '--enable-features=Vulkan', '--disable-vulkan-surface', '--disable-accelerated-2d-canvas']; mt.update(VK_ICD_FILENAMES=mesa[0], VK_DRIVER_FILES=mesa[0])   # Mesa vẽ nhanh hơn SwiftShader 20 đến 50 lần
-    else: a += ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']
-    try: b = p.chromium.launch(args=a, env=mt)
-    except Exception: b = p.chromium.launch(args=a, env=mt, channel='chrome')
+    elif os.name != 'nt': a += ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']
+    b = None
+    for kw in ({'args': a, 'env': mt}, {'args': a, 'env': mt, 'channel': 'chrome'}, {'args': a + ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'], 'env': mt, 'channel': 'chrome'}):
+        try: b = p.chromium.launch(**kw); break
+        except Exception: continue
+    if b is None: raise RuntimeError('Không khởi động được trình duyệt Chromium/Chrome để vẽ Anime.')
     pg = b.new_page(); pg.set_default_timeout(0); loi = []; pg.on('pageerror', lambda e: loi.append(str(e))); pg.goto(Path(O, 'phim.html').resolve().as_uri()); pg.evaluate('san()'); return b, pg, loi
 DOC = "([s,o])=>{window.kb=docKB(s,o);return{ten:kb.ten,kieu:kb.kieu,nhac:kb.nhac,loi:kb.loi,bao:kb.bao,bai:kb.bai,canh:kb.canh.length}}"
 def tuy(job): return {'kieu': job.get('che', ''), 'giongKe': job.get('giong_ke') or None}
@@ -63,7 +66,23 @@ if __name__ == '__main__':
         if A[0] == '--giong': giong(json.load(open(A[1], encoding='utf-8')), A[2]); sys.exit()
         if A[0] == '--ghep': ghi(A[2], ghep(A[1], A[2])); sys.exit()
         job = json.load(open(A[0], encoding='utf-8')) if A[0].endswith('.json') else {'script': open(A[0], encoding='utf-8').read(), 'che': A[2] if len(A) > 2 else ''}; out = A[1]; tam = f'{out}/_tam'
-        for k in range(giong(job, tam)): phan(tam, k)
+        n_parts = giong(job, tam)
+        max_w = min(6, max(2, (os.cpu_count() or 4) // 3))
+        if n_parts > 1 and max_w > 1:
+            viec = list(range(n_parts)); chay = []
+            while viec or chay:
+                while viec and len(chay) < max_w:
+                    k = viec.pop(0)
+                    chay.append((k, subprocess.Popen([sys.executable, os.path.abspath(__file__), '--phan', tam, str(k)])))
+                time.sleep(0.5)
+                for item in chay[:]:
+                    k, proc = item
+                    if proc.poll() is not None:
+                        chay.remove(item)
+                        if proc.returncode != 0:
+                            raise RuntimeError(f'Lỗi khi dựng khúc hình {k}')
+        else:
+            for k in range(n_parts): phan(tam, k)
         ghi(out, ghep(tam, out))
     except Exception as e:
         ghi(A[2] if A[0].startswith('--') else A[1], loi_(e)); sys.exit(1)

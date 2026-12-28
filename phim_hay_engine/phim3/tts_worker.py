@@ -81,11 +81,16 @@ def synth(req):
         if str(eng_dir) not in sys.path:
             sys.path.insert(0, str(eng_dir))
         import elevenlabs_tts as EL
-        import imageio_ffmpeg
+        import shutil
+        try:
+            import imageio_ffmpeg
+            ff_exe = imageio_ffmpeg.get_ffmpeg_exe()
+        except Exception:
+            ff_exe = os.environ.get("FFMPEG") or shutil.which("ffmpeg") or "ffmpeg"
         lang = eng.split(":", 1)[1] if ":" in eng else ""
         EL.synthesize_to_wav(
             req["text"], voice if voice.startswith(("elevenlabs:", "capcut:", "auto_11labs:")) else eng,
-            out, rate=float(req.get("speed", 1)), lang=lang, ffmpeg=imageio_ffmpeg.get_ffmpeg_exe(),
+            out, rate=float(req.get("speed", 1)), lang=lang, ffmpeg=ff_exe,
             cache_dir=str(cache_dir() / "el_mp3"),
         )
     elif eng == "vieneu":

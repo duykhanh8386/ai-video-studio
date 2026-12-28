@@ -13,7 +13,8 @@ TIENG = {  # nhạc, độ to, tiếng nền [từ, đến, loại], tiếng đ�
 def main():
     ten, out = sys.argv[1:3]; os.makedirs(out, exist_ok=True); FPS = 24
     with sync_playwright() as p:
-        a = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--allow-file-access-from-files', '--force-color-profile=srgb']
+        a = ['--ignore-gpu-blocklist', '--allow-file-access-from-files', '--force-color-profile=srgb']
+        if os.name != 'nt': a += ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']
         try: b = p.chromium.launch(args=a)
         except Exception: b = p.chromium.launch(args=a, channel='chrome')
         pg = b.new_page(); loi = []; pg.on('pageerror', lambda e: loi.append(str(e))); pg.goto(Path(O, 'xem.html').resolve().as_uri()); T = pg.evaluate('t=>nap(t)', ten)
