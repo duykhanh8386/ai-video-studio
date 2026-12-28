@@ -1,8 +1,8 @@
 name: Dung Phim Hay
 run-name: "ph ${{ inputs.job_id || 'thu' }}"
 
-# Phim hoạt hình 2D (Phim Hay). Máy dựng nằm ở kho kenhgt247/Phim-hay (thư mục phim3),
-# nhân vật anh tự thêm trên trang web nằm ở phim_hay/nhan_vat trong kho này.
+# Phim hoạt hình 2D (Phim Hay). Máy dựng được tích hợp sẵn tại phim_hay_engine/phim3,
+# nhân vật tự thêm trên trang web nằm ở phim_hay/nhan_vat trong kho này.
 on:
   workflow_dispatch:
     inputs:
@@ -12,10 +12,6 @@ on:
       job:
         description: "Nội dung (JSON: script, khung, giong...)"
         required: true
-      ph_ref:
-        description: "Nhánh của kho Phim-hay"
-        required: false
-        default: "main"
 
 permissions:
   contents: write
@@ -31,27 +27,18 @@ jobs:
       PHIM3_HOME: ${{ github.workspace }}/ph_data
     steps:
       - uses: actions/checkout@v4
-        with:
-          sparse-checkout: phim_hay
-      - uses: actions/checkout@v4
-        with:
-          repository: kenhgt247/Phim-hay
-          ref: ${{ inputs.ph_ref || 'main' }}
-          path: ph
-          persist-credentials: false
-          sparse-checkout: |
-            phim3
-            phan_mem/am_thanh.py
-          sparse-checkout-cone-mode: false
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Cai ffmpeg, phong chu
+        run: |
+          for i in 1 2 3; do sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-noto-cjk && break; sleep 10; done
       - name: Nho thu vien
         id: venv
         uses: actions/cache@v4
         with:
           path: ~/venv
-          key: ph-venv-${{ runner.os }}-py312-${{ hashFiles('ph/phim3/requirements.txt') }}-v2
+          key: ph-venv-${{ runner.os }}-py312-${{ hashFiles('phim_hay_engine/phim3/requirements.txt') }}-v2
       - name: Nho mo hinh giong doc
         uses: actions/cache@v4
         with:
@@ -63,7 +50,7 @@ jobs:
         if: steps.venv.outputs.cache-hit != 'true'
         run: |
           python -m venv ~/venv
-          ~/venv/bin/pip install -r ph/phim3/requirements.txt
+          ~/venv/bin/pip install -r phim_hay_engine/phim3/requirements.txt
           # Ghim đúng bản đã chạy được: tokenizers 1.0 làm VieNeu báo lỗi 'Tokenizer' object has no attribute 'encode'
           ~/venv/bin/pip install vieneu==3.8.7 tokenizers==0.22.2 huggingface-hub==1.33.0 --extra-index-url https://download.pytorch.org/whl/cpu
       - name: Nhan vat tu them
@@ -73,9 +60,10 @@ jobs:
       - name: Dung phim
         env:
           JOB: ${{ inputs.job }}
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
         run: |
           printf '%s' "$JOB" > job.json
-          cd ph/phim3 && ~/venv/bin/python -u chay_web.py ../../job.json ../../out
+          cd phim_hay_engine/phim3 && ~/venv/bin/python -u chay_web.py ../../job.json ../../out
       - name: Dua video len
         if: always()
         env:

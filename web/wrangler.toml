@@ -1,12 +1,11 @@
-name = "hdvetay"
+name = "ai-video-studio"
 main = "src/worker.js"
 compatibility_date = "2025-01-01"
 workers_dev = true
 
 [vars]
-REPO = "kenhgt247/video"
-# Nhánh của kho Phim-hay dùng để dựng phim hoạt hình 2D
-PH_REF = "main"
+# Tự động ghi đè bởi --var REPO:<owner>/<repo> khi chạy workflow "Dang trang web"
+REPO = ""
 
 [[rules]]
 type = "Text"

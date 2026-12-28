@@ -58,6 +58,7 @@ jobs:
       - name: Dung phim
         env:
           JOB: ${{ inputs.job }}
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
         run: |
           if [ -n "$JOB" ]; then printf '%s' "$JOB" > job.json; else cp "$(ls ke_chuyen/thu/*.json | head -1)" job.json; fi
           ~/venv/bin/python ke_chuyen/dung_phim.py job.json out

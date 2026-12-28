@@ -1,4 +1,4 @@
-// HD Vẽ Tay – Du Học Hải Dương.
+// AI Video Studio – Đa nền tảng (GitHub Actions + Cloudflare Workers).
 // Trang web chỉ nhận kịch bản và chuyển lệnh; video được dựng trên GitHub Actions và lưu ở mục Releases.
 import PAGE from './page.html';
 import KC_PAGE from './ke_chuyen.html';
@@ -7,10 +7,12 @@ import KT_PAGE from './kich_tinh.html';
 import AM_PAGE from './anime.html';
 import SUA_CANH from './sua_canh.html';     // bảng sửa từng cảnh
 import CHUNG from './chung.html';           // thanh chuyển phần mềm, lưu vào Ảnh, xem phim trong trang: dùng chung cho mọi trang
+import { VOICE_CATALOG } from './voices.js';
+import { previewCloudTts } from './tts_client.js';
 
 const WF = 'render.yml';
-const KC_WF = 'ke-chuyen.yml';        // phim người que (kênh Chuyện du học)
-const PH_WF = 'phim-hay.yml';         // phim hoạt hình 2D, máy dựng ở kho kenhgt247/Phim-hay
+const KC_WF = 'ke-chuyen.yml';        // phim người que (kể chuyện)
+const PH_WF = 'phim-hay.yml';         // phim hoạt hình 2D, máy dựng tích hợp tại phim_hay_engine/
 const AM_WF = 'anime.yml';            // phim anime vẽ bằng code, máy dựng ở anime/
 const KT_WF = 'kich-tinh.yml';        // phim kịch tính (tổng tài, thần y, xuyên không), máy dựng ở tong_tai/
 const enc = new TextEncoder();
@@ -34,10 +36,11 @@ async function authed(req, env) {
 }
 
 function gh(env, path, opt = {}) {
+  if (!env.REPO) throw new Error('Chưa cấu hình biến REPO trên Cloudflare Worker.');
   return fetch(`https://api.github.com/repos/${env.REPO}${path}`, {
     ...opt,
     headers: {
-      authorization: `Bearer ${env.GH_TOKEN}`, 'user-agent': 'hdvetay', 'x-github-api-version': '2022-11-28',
+      authorization: `Bearer ${env.GH_TOKEN}`, 'user-agent': 'ai-video-studio', 'x-github-api-version': '2022-11-28',
       accept: 'application/vnd.github+json', ...(opt.headers || {}),
     },
   });
@@ -81,15 +84,17 @@ function claudeFetch(env, body) {
 const OFFICIAL = ['roc-taiwan.org', 'studyintaiwan.org', 'edu.tw', 'gov.tw', 'go.kr', 'ac.kr', 'gov.vn', 'mofa.go.kr', 'studyinkorea.go.kr', 'hikorea.go.kr'];
 async function claudeWrite(env, system, user) {
   const tool = { type: 'web_search_20250305', name: 'web_search', max_uses: 6 };
-  let domains = true;
+  const models = ['claude-sonnet-4-5', 'claude-sonnet-4-20250514'];
+  let domains = true, mi = 0;
   const blocks = [];
   const call = async (messages, extra = {}) => {
-    for (let k = 0; k < 2; k++) {
-      const r = await claudeFetch(env, { model: 'claude-sonnet-5-5', max_tokens: 12000, system, messages,
+    for (let k = 0; k < 4; k++) {
+      const r = await claudeFetch(env, { model: models[mi], max_tokens: 12000, system, messages,
         tools: [domains ? { ...tool, allowed_domains: OFFICIAL } : tool], ...extra });
       const d = await r.json().catch(() => ({}));
       if (r.ok) return d;
       const msg = (d.error && d.error.message) || ('Claude lỗi ' + r.status);
+      if ((r.status === 404 || (r.status === 400 && /model/i.test(msg))) && mi + 1 < models.length) { mi++; continue; }
       if (r.status === 400 && domains && /domain/i.test(msg)) { domains = false; continue; }
       if (/credit|balance/i.test(msg)) throw new Error('Tài khoản Claude API đã hết tiền nạp (Claude Console → Billing).');
       if (/web search/i.test(msg)) throw new Error('Cần bật Web search trong Claude Console → Settings.');
@@ -198,17 +203,17 @@ async function phatAm(env) {
 
 
 // ---------- PHIM HAY (phim hoạt hình 2D) ----------
-// Máy dựng, ảnh nhân vật có sẵn và bối cảnh nằm ở kho công khai kenhgt247/Phim-hay (thư mục phim3).
-// Nhân vật anh tự thêm trên trang web lưu ở phim_hay/nhan_vat trong kho này.
+// Máy dựng, ảnh nhân vật có sẵn và bối cảnh được tích hợp sẵn trong phim_hay_engine/phim3.
+// Nhân vật tự thêm trên trang web lưu ở phim_hay/nhan_vat trong kho này.
 const PH_POSES = ['bình thường', 'vẫy tay', 'chỉ tay', 'tức giận', 'lo lắng', 'ngạc nhiên', 'cười', 'điện thoại', 'suy nghĩ'];
 const PH_MOTIONS = ['nhẹ nhàng', 'gật đầu', 'lắc đầu', 'nghiêng đầu', 'giật mình', 'nhún vai', 'cúi đầu', 'nhấn mạnh'];
 const PH_SCENES = ['Sân bay B7', 'Sân nhà', 'Phòng khách', 'Bếp nhà', 'Phòng ngủ', 'Băng chuyền hành lý', 'Máy bay', 'Đại học', 'Lớp học',
   'Thư viện', 'Ký túc xá', 'Văn phòng du học', 'Căng tin', 'Chợ đêm', 'Nhà hàng', 'Bếp nhà hàng', 'Cửa hàng tiện lợi', 'Tàu điện',
   'Đường phố', 'Bệnh viện', 'Ngân hàng', 'Công viên', 'Đón taxi', 'Lễ tốt nghiệp', 'Chợ Tết'];
-const PH_BRAND = 'BÙI VĂN BẮC / CHUYỆN DU HỌC';
+const PH_BRAND = '';
 const PH_USER = 'phim_hay/nhan_vat';
 function phRaw(env, path) {
-  return fetch(`https://raw.githubusercontent.com/kenhgt247/Phim-hay/${env.PH_REF || 'main'}/phim3/${path}`, { cf: { cacheTtl: 300 } });
+  return rawFile(env, `phim_hay_engine/phim3/${path}`);
 }
 function phSlug(name) {
   return String(name).normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/đ/g, 'd').replace(/Đ/g, 'D')
@@ -311,7 +316,7 @@ export default {
     }
     if (p === '/manifest.webmanifest') {
       return new Response(JSON.stringify({
-        name: 'HD Vẽ Tay – Du Học Hải Dương', short_name: 'Vẽ Tay', start_url: '/', scope: '/', display: 'standalone',
+        name: 'AI Video Studio', short_name: 'Video Studio', start_url: '/', scope: '/', display: 'standalone',
         background_color: '#f7f3e9', theme_color: '#2046aa', lang: 'vi',
         icons: [{ src: '/icon-180.png', sizes: '180x180', type: 'image/png' }, { src: '/icon-512.png', sizes: '512x512', type: 'image/png', purpose: 'any maskable' }],
       }), { headers: { 'content-type': 'application/manifest+json', 'cache-control': 'public, max-age=3600' } });
@@ -327,6 +332,26 @@ export default {
       return new Response('Không tìm thấy', { status: 404 });
     }
     try {
+      // ---------- GIỌNG ĐỌC ĐA NGÔN NGỮ (ELEVENLABS + CAPCUT) ----------
+      if (p === '/api/tts/voices' && req.method === 'GET') {
+        return json(VOICE_CATALOG);
+      }
+      if (p === '/api/tts/preview' && req.method === 'POST') {
+        const d = await req.json().catch(() => ({}));
+        const { bytes, voice } = await previewCloudTts(env, {
+          voice: String(d.voice || ''),
+          text: String(d.text || '').slice(0, 260),
+          lang: String(d.lang || '').slice(0, 5),
+          rate: Number(d.rate) || 1.0,
+        });
+        return new Response(bytes, {
+          headers: {
+            'content-type': 'audio/mpeg',
+            'cache-control': 'private, max-age=3600',
+            'x-tts-voice': encodeURIComponent(voice.id),
+          },
+        });
+      }
       // ---------- PHIM HAY ----------
       if (p === '/api/ph/catalog') {
         const { base, list, voices } = await phCatalog(env);
@@ -335,6 +360,7 @@ export default {
           actor: list.map(nv => nv.ten), voices, piper: base.giong.map(g => g.piper), default_cast: list.map(nv => nv.giong),
           added: list.filter(nv => nv.tu_them).map(nv => nv.ten), teller, walker: list.map(nv => !!nv.di_bo),
           pose: PH_POSES, motion: PH_MOTIONS, scene: PH_SCENES, brand: PH_BRAND,
+          tts: VOICE_CATALOG,
         });
       }
       let ph = p.match(/^\/ph\/nv\/(\d{1,3})\.png$/);
@@ -362,15 +388,16 @@ export default {
         if (script.trim().length < 10) return err('Kịch bản quá ngắn.');
         if (script.length > 45000) return err('Kịch bản quá dài.');
         const giong = {};
-        for (const [k, v] of Object.entries(d.giong || {}).slice(0, 60)) giong[String(k).slice(0, 30)] = String(v).slice(0, 40);
+        for (const [k, v] of Object.entries(d.giong || {}).slice(0, 60)) giong[String(k).slice(0, 30)] = String(v).slice(0, 100);
         const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+        const allowedVoice = /^(vieneu|piper|elevenlabs:(en|ko|ja|vi|zh))$/.test(String(d.voice || '')) ? d.voice : 'vieneu';
         const job = JSON.stringify({
-          id, script, voice: d.voice === 'piper' ? 'piper' : 'vieneu', khung: ['doc', 'ngang', 'ca_hai'].includes(d.khung) ? d.khung : 'doc',
+          id, script, voice: allowedVoice, khung: ['doc', 'ngang', 'ca_hai'].includes(d.khung) ? d.khung : 'doc',
           hd: d.hd !== false, music: ['tắt', 'ấm áp', 'căng thẳng', 'bí ẩn', 'buồn'].includes(d.music) ? d.music : 'ấm áp',
           intro: !!d.intro, subs: d.subs !== false, kenh: String(d.kenh ?? '').slice(0, 60), giong,
         });
         if (job.length > 60000) return err('Kịch bản quá dài.');
-        const r = await gh(env, `/actions/workflows/${PH_WF}/dispatches`, { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { job_id: id, job, ph_ref: env.PH_REF || 'main' } }) });
+        const r = await gh(env, `/actions/workflows/${PH_WF}/dispatches`, { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { job_id: id, job } }) });
         if (!r.ok) return err('GitHub không nhận lệnh dựng (' + r.status + '): ' + (await r.text()).slice(0, 200), 502);
         return json({ ok: true, id });
       }
@@ -434,7 +461,7 @@ export default {
         if (script.trim().length < 20) return err('Kịch bản quá ngắn.');
         if (script.length > 16000) return err('Kịch bản quá dài. Kiểu này dựng tối đa khoảng 8 phút, hãy chia thành nhiều phần.');
         const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-        const job = JSON.stringify({ id, script, che: ['ke', 'duhoc', 'cotich'].includes(d.che) ? d.che : 'ke', nhac: String(d.nhac || '').replace(/[^a-z0-9_]/g, '').slice(0, 50), nhac_vol: 50, giong_ke: String(d.giong_ke || '').slice(0, 30) });
+        const job = JSON.stringify({ id, script, che: ['ke', 'duhoc', 'cotich'].includes(d.che) ? d.che : 'ke', nhac: String(d.nhac || '').replace(/[^a-z0-9_]/g, '').slice(0, 50), nhac_vol: 50, giong_ke: String(d.giong_ke || '').slice(0, 100), tts_voice: String(d.tts_voice || '').slice(0, 100), tts_lang: String(d.tts_lang || '').slice(0, 10) });
         const r = await gh(env, `/actions/workflows/${AM_WF}/dispatches`, { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { job_id: id, job } }) });
         if (!r.ok) return err('GitHub không nhận lệnh dựng (' + r.status + '): ' + (await r.text()).slice(0, 200), 502);
         return json({ ok: true, id });
@@ -471,7 +498,7 @@ export default {
         if (script.trim().length < 20) return err('Kịch bản quá ngắn.');
         if (script.length > 45000) return err('Kịch bản quá dài (tối đa khoảng 20 phút). Hãy chia thành nhiều tập.');
         const id = (d.che === 'duhoc' ? 'dh' : '') + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-        const job = JSON.stringify({ id, script, khung: ['doc', 'ngang'].includes(d.khung) ? d.khung : 'ca', nhac: String(d.nhac || 'tram_lang').replace(/[^a-z0-9_]/g, '').slice(0, 50), nhac_vol: 50 });
+        const job = JSON.stringify({ id, script, khung: ['doc', 'ngang'].includes(d.khung) ? d.khung : 'ca', nhac: String(d.nhac || 'tram_lang').replace(/[^a-z0-9_]/g, '').slice(0, 50), nhac_vol: 50, tts_voice: String(d.tts_voice || '').slice(0, 100), tts_lang: String(d.tts_lang || '').slice(0, 10) });
         const r = await gh(env, `/actions/workflows/${KT_WF}/dispatches`, { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { job_id: id, job } }) });
         if (!r.ok) return err('GitHub không nhận lệnh dựng (' + r.status + '): ' + (await r.text()).slice(0, 200), 502);
         return json({ ok: true, id });
@@ -529,12 +556,18 @@ export default {
         return new Response(r.body, { headers: { 'content-type': 'image/jpeg', 'cache-control': 'private, max-age=600' } });
       }
       if (p === '/api/kc/tao' && req.method === 'POST') {
-        const { script, nhac, nhac_vol, kenh, ghichu, bia, che, khung } = await req.json();
+        const { script, nhac, nhac_vol, kenh, ghichu, bia, che, khung, tts_voice, tts_lang, giong_vai } = await req.json();
         if (!script || script.trim().length < 20) return err('Kịch bản quá ngắn.');
         if (script.length > 45000) return err('Kịch bản quá dài (tối đa khoảng 20 phút).');
         const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+        const voiceMap = {};
+        if (giong_vai && typeof giong_vai === 'object') {
+          for (const [k, v] of Object.entries(giong_vai).slice(0, 40)) voiceMap[String(k).slice(0, 40)] = String(v).slice(0, 100);
+        }
         const job = JSON.stringify({ id, script, nhac: String(nhac || '').replace(/[^a-z0-9_]/g, '').slice(0, 50), nhac_vol: Math.max(0, Math.min(100, Number(nhac_vol ?? 50) || 0)),
           kenh: String(kenh ?? '').slice(0, 60), ghichu: String(ghichu ?? '').slice(0, 80), che: ['yt','doi','sankhau','phim'].includes(che) ? che : 'duhoc', khung: ['doc', 'ngang', 'ca_hai'].includes(khung) ? khung : 'ca_hai',
+          tts_voice: String(tts_voice || '').slice(0, 100), tts_lang: String(tts_lang || '').slice(0, 10),
+          giong_vai: Object.keys(voiceMap).length ? voiceMap : undefined,
           bia: bia ? { k: Number(bia.k) || 0, d1: String(bia.d1 ?? '').slice(0, 60), d2: String(bia.d2 ?? '').slice(0, 60) } : undefined });
         const r = await gh(env, `/actions/workflows/${KC_WF}/dispatches`, { method: 'POST', body: JSON.stringify({ ref: 'main', inputs: { job_id: id, job } }) });
         if (!r.ok) return err('GitHub không nhận lệnh dựng (' + r.status + '): ' + (await r.text()).slice(0, 200), 502);
@@ -758,11 +791,12 @@ export default {
         return json({ ok: true, map });
       }
       if (p === '/api/tao' && req.method === 'POST') {
-        const { script, voice, phone, cta, nhac, nhac_vol, mau } = await req.json();
+        const { script, voice, lang, brand, phone, cta, nhac, nhac_vol, mau } = await req.json();
         if (!script || script.trim().length < 20) return err('Kịch bản quá ngắn.');
         if (script.length > 60000) return err('Kịch bản quá dài (tối đa khoảng 15 phút).');
         const id = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-        const job = JSON.stringify({ id, script, voice: voice || 'auto:nam', phone: String(phone || '').slice(0, 60), cta: cta !== false,
+        const job = JSON.stringify({ id, script, voice: String(voice || 'auto:nam').slice(0, 100), lang: String(lang || '').slice(0, 10), brand: String(brand || '').slice(0, 40),
+          phone: String(phone || '').slice(0, 60), cta: cta !== false,
           nhac: String(nhac ?? 'nhe_nhang').replace(/[^a-z0-9_]/g, '').slice(0, 50) || 'tat', nhac_vol: Math.max(0, Math.min(100, Number(nhac_vol ?? 50) || 0)),
           mau: mau === 'het' ? 'het' : 'it' });
         const r = await gh(env, `/actions/workflows/${WF}/dispatches`, {

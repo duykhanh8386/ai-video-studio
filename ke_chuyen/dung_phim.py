@@ -3,11 +3,15 @@
 job.json = {"id": "...", "script": "...", "kenh": "...", "nhac_vol": 50}
 FAKE_TTS=1: thử nhanh không cần giọng đọc."""
 import base64, difflib, json, os, re, subprocess, sys, time, unicodedata
+from pathlib import Path
 import numpy as np
 from scipy.io import wavfile
 from scipy.signal import butter, lfilter, resample_poly
 
 HERE = os.path.dirname(os.path.abspath(__file__)); GOC = os.path.dirname(HERE); SR = 44100; FPS = 30
+if os.path.join(GOC, 'engine') not in sys.path:
+    sys.path.insert(0, os.path.join(GOC, 'engine'))
+import elevenlabs_tts as EL
 FF = os.environ.get('FFMPEG', 'ffmpeg')
 def log(*a): print(*a, flush=True)
 
@@ -43,21 +47,83 @@ def giong_bac(g):
         if k.lower() == g.lower(): return v
     return g if any(b.lower() in g.lower() for b in GIONG_BAC) else 'Thiện Minh'
 
-def doc_giong(loi, work):
-    """Đọc mỗi câu vài lượt, cho Whisper nghe lại, giữ lượt rõ chữ nhất."""
+def doc_giong(loi, work, tts_cfg=None):
+    """Đọc mỗi câu bằng ElevenLabs/CapCut (đa ngôn ngữ) hoặc VieNeu + Whisper."""
+    tts_cfg = tts_cfg or {}
+    cfg_voice = str(tts_cfg.get('voice') or '').strip()
+    cfg_lang = str(tts_cfg.get('lang') or '').strip().lower()
+    voice_map = tts_cfg.get('voice_map') or {}
     rx, mp = phat_am(); ra = []
     if os.environ.get('FAKE_TTS'):
         for l in loi:
             n = int(SR * max(.8, len(l['loi'].split()) / 4.4)); t = np.arange(n) / SR
             ra.append((np.sin(2 * np.pi * 170 * t) * .12 * np.abs(np.sin(t * 13))).astype(np.float32))
         return ra, []
-    from vieneu import Vieneu
-    try: tts = Vieneu(precision='fp32')
-    except TypeError: tts = Vieneu()
-    ds = [str(x[1] if isinstance(x, (list, tuple)) else x) for x in tts.list_preset_voices()]
-    LUOT = int(os.environ.get('SO_LUOT', '3')); tep = []; giong_cua = []; cam = []
+
+    # Resolve target voice for each line
+    force_cloud = EL.is_cloud_voice(cfg_voice) or cfg_lang in ('en', 'ko', 'ja', 'zh')
+    sample_all = ' '.join(l.get('loi', '') for l in loi[:10])
+    target_lang = EL.detect_lang(cfg_voice, sample_all, cfg_lang) if force_cloud else 'vi'
+
+    speakers = []
+    seen_sp = set()
+    for l in loi:
+        ai_key = l.get('ai') or ''
+        override = voice_map.get(ai_key) or voice_map.get(l.get('giong') or '') or ''
+        sp_key = override if override else (ai_key or l.get('giong') or 'ke')
+        is_narr = (not ai_key) or l.get('loai') == 'ke' or bool(l.get('ke'))
+        if sp_key not in seen_sp:
+            seen_sp.add(sp_key)
+            speakers.append((sp_key, is_narr))
+
+    cast_cloud = EL.assign_cast_voices(speakers, cfg_voice, target_lang) if force_cloud else {}
+
+    eff = []
+    for l in loi:
+        ai_key = l.get('ai') or ''
+        override = voice_map.get(ai_key) or voice_map.get(l.get('giong') or '') or ''
+        raw_v = override or l.get('giong') or ''
+        sp_key = override if override else (ai_key or l.get('giong') or 'ke')
+        if EL.is_cloud_voice(raw_v) and not EL.is_auto_preset(raw_v):
+            eff.append(('cloud', EL.resolve_voice(raw_v, target_lang)))
+        elif force_cloud:
+            eff.append(('cloud', cast_cloud.get(sp_key) or EL.get_default_voice(target_lang)))
+        else:
+            eff.append(('vieneu', raw_v))
+
+    need_vieneu = any(k == 'vieneu' for k, _ in eff)
+    tts = None; ds = []
+    if need_vieneu:
+        from vieneu import Vieneu
+        try: tts = Vieneu(precision='fp32')
+        except TypeError: tts = Vieneu()
+        ds = [str(x[1] if isinstance(x, (list, tuple)) else x) for x in tts.list_preset_voices()]
+
+    LUOT = int(os.environ.get('SO_LUOT', '3')); tep = []; giong_cua = []; cam = []; cloud_done = {}
+    cache_dir = os.path.join(work, '_tts_cache')
     for i, l in enumerate(loi):
-        chu = sach(l['loi'], rx, mp); gb = giong_bac(l['giong']); g = gb if gb in ds else next((d for d in ds if gb.lower() in d.lower()), next((d for d in ds if 'Thiện Minh' in d), ds[0])); f = []
+        kind, vobj = eff[i]
+        if kind == 'cloud':
+            vlang = vobj['language']
+            chu = sach(l['loi'], rx, mp) if vlang == 'vi' else EL.clean_text_for_lang(l['loi'], vlang)
+            p = os.path.join(work, f'g{i:03d}_cloud.wav')
+            ok = False
+            for retry in range(2):
+                try:
+                    EL.synthesize_to_wav(chu, vobj['id'], p, lang=vlang, ffmpeg=FF, cache_dir=cache_dir)
+                    if co_tieng(p):
+                        ok = True; break
+                except Exception as e:
+                    log('  lỗi giọng AI', i, retry, e)
+            if not ok:
+                n = int(SR * max(1, len(chu.split()) / 4)); wavfile.write(p, SR, np.zeros(n, np.int16)); cam.append(l['loi'])
+                log('  BỎ QUA câu không đọc được:', l['loi'][:60])
+            cloud_done[i] = p
+            giong_cua.append(vobj['id']); tep.append((chu, [p]))
+            log(f'  giọng AI {i + 1}/{len(loi)} [{vobj["language"]}] {vobj["name"]}: {chu[:50]}')
+            continue
+
+        chu = sach(l['loi'], rx, mp); gb = giong_bac(vobj); g = gb if gb in ds else next((d for d in ds if gb.lower() in d.lower()), next((d for d in ds if 'Thiện Minh' in d), ds[0])); f = []
         for k in range(LUOT):
             p = os.path.join(work, f'g{i:03d}_{k}.wav')
             try:
@@ -69,11 +135,15 @@ def doc_giong(loi, work):
             p = os.path.join(work, f'g{i:03d}_im.wav'); n = int(SR * max(1, len(chu.split()) / 4)); wavfile.write(p, SR, np.zeros(n, np.int16)); cam.append(l['loi']); log('  BỎ QUA câu không đọc được:', l['loi'][:60]); f = [p]
         giong_cua.append(g); tep.append((chu, f)); log(f'  giọng {i + 1}/{len(loi)} {g}: {chu[:50]}')
     kt = []; m = None
-    try:
-        from faster_whisper import WhisperModel
-        m = WhisperModel(os.environ.get('WHISPER', 'small'), device='cpu', compute_type='int8')
-    except Exception as e: log('Không có Whisper, lấy lượt đầu.', e)
+    if need_vieneu:
+        try:
+            from faster_whisper import WhisperModel
+            m = WhisperModel(os.environ.get('WHISPER', 'small'), device='cpu', compute_type='int8')
+        except Exception as e: log('Không có Whisper, lấy lượt đầu.', e)
     for i, (chu, f) in enumerate(tep):
+        if i in cloud_done:
+            kt.append({'cau': loi[i]['loi'], 'nghe': '', 'diem': 0 if loi[i]['loi'] in cam else 1, 'mat_tieng': loi[i]['loi'] in cam, 'chua_kiem': False})
+            ra.append(doc_wav(cloud_done[i])); continue
         tot, best = -1, f[0]; nghe = ''
         if m:
             q = 0
@@ -194,7 +264,7 @@ def mo_trang(p):
     args = ['--allow-file-access-from-files', '--force-color-profile=srgb']
     try: b = p.chromium.launch(args=args)
     except Exception: b = p.chromium.launch(args=args, channel='chrome')
-    pg = b.new_page(); loi = []; pg.on('pageerror', lambda e: loi.append(str(e))); pg.goto('file://' + os.path.join(HERE, 'dung.html'))
+    pg = b.new_page(); loi = []; pg.on('pageerror', lambda e: loi.append(str(e))); pg.goto(Path(HERE, 'dung.html').resolve().as_uri())
     pg.evaluate("Promise.all([500,600,700,800].map(w=>Promise.all([document.fonts.load(w+' 40px \"KC Chu\"','Ắ'),document.fonts.load(w+' 40px \"KC Than\"','Ắ')])).concat([document.fonts.load('40px \"KC Tay\"','Ắ')]))"); return b, pg, loi
 
 def dung(job, out):
@@ -207,7 +277,9 @@ def dung(job, out):
         pg.evaluate('o=>KC.dat(o)', {k: job[k] for k in ('kenh', 'ghichu', 'che') if job.get(k) is not None})
         kb = pg.evaluate('s=>{window.kb=KC.parse(s);return {ten:kb.ten,nhac:kb.nhac,bao:kb.bao,loi:KC.loiCua(kb)}}', job['script'])
         if not kb['loi']: raise RuntimeError('Kịch bản chưa có câu nào để đọc. Hãy xem lại kịch bản mẫu.')
-        log(f"Phim: {kb['ten']} – {len(kb['loi'])} câu"); giong, kt = doc_giong(kb['loi'], work); log(f'Giọng xong sau {time.time() - t0:.0f}s')
+        log(f"Phim: {kb['ten']} – {len(kb['loi'])} câu")
+        tts_cfg = {'voice': job.get('tts_voice', ''), 'lang': job.get('tts_lang', ''), 'voice_map': job.get('giong_vai') or {}}
+        giong, kt = doc_giong(kb['loi'], work, tts_cfg=tts_cfg); log(f'Giọng xong sau {time.time() - t0:.0f}s')
         tl = pg.evaluate("([d,nh])=>{window.tl=KC.build(kb,d,nh);return {T:tl.T,phan:tl.phan||[],noi:tl.noi,am:tl.am,canh:tl.canh.map(c=>({t0:c.t0,t1:c.t1,amb:c.amb})),shots:tl.shots.map(s=>({t0:s.t0,t1:s.t1,co:s.co}))}}", [[round(len(x) / SR, 3) for x in giong], [nhip_cau(x) for x in giong]])
         nhac = job.get('nhac') or kb['nhac']; tieng_f, env = tron_tieng(tl, giong, nhac, float(job.get('nhac_vol', 50)), work)
         pg.evaluate("async e=>{window.ENV=e;window.G=document.getElementById('c').getContext('2d',{alpha:false});await KC.load([tl]);window.KH=(t,n)=>{KC.draw(G,tl,t,x=>ENV[Math.floor(x*60)]||0,n);return document.getElementById('c').toDataURL('image/jpeg',.92)}}", env)

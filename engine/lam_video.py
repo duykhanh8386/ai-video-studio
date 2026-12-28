@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""HD Vẽ Tay – dựng video vẽ tay du học từ kịch bản.
+"""AI Video Studio – dựng video vẽ tay đa ngôn ngữ từ kịch bản.
 
 Cách chạy:  python engine/lam_video.py job.json out/
 job.json:   {"id": "...", "script": "<kịch bản>", "voice": "auto:nam"}
@@ -16,6 +16,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import stroke
 import kichban as KB
+import elevenlabs_tts as EL
 
 A = os.path.join(HERE, 'assets') + '/'
 W, H, FPS = 1080, 1920, 30
@@ -27,11 +28,48 @@ COLS = 3
 SCX, SCY = 540, 830                       # tâm vùng nội dung trên màn hình
 SUB_Y = 1440
 PER_CHAPTER = 8                           # tối đa số ô nội dung trên một bảng
-DEFAULT_PHONE = 'Hotline/Zalo: 0912 434 666'
+DEFAULT_PHONE = ''
 GAP = 0.32                                # nghỉ giữa các ô
 OVERVIEW = 1.15                           # lùi máy xem toàn cảnh cuối chương (ngắn + có tiếng vút để không bị hẫng)
 LEAD = 0.25
 HANDF = A + 'PatrickHand-Regular.ttf'
+
+
+def cjk_font(size, bold=True):
+    """Find a system CJK/Korean/Japanese font on Linux (GitHub Actions) or Windows."""
+    cands = (
+        [
+            '/usr/share/fonts/opentype/noto/NotoSansCJK-Bold.ttc',
+            '/usr/share/fonts/truetype/noto/NotoSansCJK-Bold.ttc',
+            '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc',
+            r'C:\Windows\Fonts\malgunbd.ttf',
+            r'C:\Windows\Fonts\msyhbd.ttc',
+            r'C:\Windows\Fonts\YuGothB.ttc',
+            r'C:\Windows\Fonts\malgun.ttf',
+            r'C:\Windows\Fonts\msyh.ttc',
+        ]
+        if bold
+        else [
+            '/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc',
+            '/usr/share/fonts/truetype/noto/NotoSansCJK-Regular.ttc',
+            r'C:\Windows\Fonts\malgun.ttf',
+            r'C:\Windows\Fonts\msyh.ttc',
+            r'C:\Windows\Fonts\YuGothR.ttc',
+        ]
+    )
+    for p in cands:
+        if os.path.exists(p):
+            try:
+                return ImageFont.truetype(p, size)
+            except Exception:
+                continue
+    return ImageFont.truetype(HANDF, size)
+
+
+def text_font(text, size, w='Bold'):
+    if EL.has_cjk(text):
+        return cjk_font(size, bold=(w != 'Regular'))
+    return ImageFont.truetype(HANDF, size)
 
 
 def ffmpeg_exe():
@@ -67,8 +105,10 @@ def phat_am():
     return _PA
 
 
-def clean_say(text):
+def clean_say(text, lang='vi'):
     """Chuẩn hoá lời đọc cho giọng máy (chữ trên bảng giữ nguyên)."""
+    if lang != 'vi':
+        return EL.clean_text_for_lang(text, lang)
     rx, mp = phat_am()
     if rx:
         text = rx.sub(lambda m: mp.get(m.group(1).lower(), m.group(1)), text)
@@ -110,8 +150,8 @@ def trim(a, sr=44100):
 VOICES, USED_VOICE = [], ['']
 
 
-def tts_all(texts, voice, work):
-    """Đọc từng ô bằng VieNeu-TTS (chạy tiến trình riêng). FAKE_TTS=1: tạo im lặng để thử."""
+def tts_all(texts, voice, work, lang='vi'):
+    """Đọc từng ô bằng ElevenLabs/CapCut (đa ngôn ngữ) hoặc VieNeu-TTS. FAKE_TTS=1: tạo im lặng/sine để thử."""
     outs = [os.path.join(work, f'say_{i:03d}.wav') for i in range(len(texts))]
     if os.environ.get('FAKE_TTS'):
         for t, o in zip(texts, outs):
@@ -120,6 +160,15 @@ def tts_all(texts, voice, work):
                 w.setnchannels(1); w.setsampwidth(2); w.setframerate(44100)
                 tone = (np.sin(np.arange(n) / 44100 * 2 * np.pi * 180) * 600).astype(np.int16)
                 w.writeframes(tone.tobytes())
+        return outs
+    if EL.is_cloud_voice(voice):
+        cache_dir = os.path.join(work, '_tts_cache')
+        resolved = EL.resolve_voice(voice, lang)
+        USED_VOICE[0] = resolved['id']
+        log('TTS ElevenLabs/CapCut:', resolved['name'])
+        for i, (txt, out_wav) in enumerate(zip(texts, outs)):
+            log(f'  giọng {i + 1}/{len(texts)}: {txt[:50]}')
+            EL.synthesize_to_wav(txt, resolved['id'], out_wav, lang=resolved['language'], ffmpeg=FF, cache_dir=cache_dir)
         return outs
     jf = os.path.join(work, 'tts.json')
     job = {'texts': texts, 'outs': outs, 'voice': voice or 'auto:nam'}
@@ -206,18 +255,29 @@ def mk(layer, x, y, mode='img', **kw):
 
 def hand_text(text, size, color, maxw=960):
     text = text.replace('→', '»').replace('⇒', '»').replace('➜', '»').replace('✓', '•').replace('✔', '•')   # font viết tay không có các ký tự này
-    f = ImageFont.truetype(HANDF, size)
+    f = text_font(text, size)
     while f.getlength(text) > maxw and size > 44:
-        size -= 4; f = ImageFont.truetype(HANDF, size)
+        size -= 4; f = text_font(text, size)
     if f.getlength(text) > maxw:                          # vẫn dài: xuống dòng
-        words, lines, cur = text.split(), [], ''
-        for wd in words:
-            t = (cur + ' ' + wd).strip()
-            if f.getlength(t) > maxw and cur:
-                lines.append(cur); cur = wd
-            else:
-                cur = t
-        lines.append(cur)
+        if EL.has_cjk(text) and ' ' not in text.strip():
+            lines, cur = [], ''
+            for ch in text:
+                t = cur + ch
+                if f.getlength(t) > maxw and cur:
+                    lines.append(cur); cur = ch
+                else:
+                    cur = t
+            if cur:
+                lines.append(cur)
+        else:
+            words, lines, cur = text.split(), [], ''
+            for wd in words:
+                t = (cur + ' ' + wd).strip()
+                if f.getlength(t) > maxw and cur:
+                    lines.append(cur); cur = wd
+                else:
+                    cur = t
+            lines.append(cur)
     else:
         lines = [text]
     lh = int(size * 1.12)
@@ -390,7 +450,7 @@ def vline(h, color=INK, width=7):
 
 def left_text(text, size, color, maxw):
     """Chữ viết tay canh trái (nhiều dòng thì từng dòng canh trái)."""
-    f = ImageFont.truetype(HANDF, size)
+    f = text_font(text, size)
     words, lines, cur = text.split(), [], ''
     for wd in words:
         t = (cur + ' ' + wd).strip()
@@ -567,6 +627,10 @@ SUBF = None
 
 
 def sub_chunks(text, maxw=7):
+    if EL.has_cjk(text) and len(text.split()) <= 2:
+        t = text.strip()
+        n = 11
+        return [[t[i:i + n]] for i in range(0, len(t), n)] if t else []
     words = text.split()
     out, cur = [], []
     for w in words:
@@ -586,12 +650,16 @@ _subcache = {}
 
 def subtitle_img(words, wi):
     global SUBF
-    key = (' '.join(words), wi)
+    joined = ' '.join(words)
+    key = (joined, wi)
     if key in _subcache:
         return _subcache[key]
-    if SUBF is None:
-        SUBF = F(52, 'Bold')
-    f = SUBF
+    if EL.has_cjk(joined):
+        f = cjk_font(48, bold=True)
+    else:
+        if SUBF is None:
+            SUBF = F(52, 'Bold')
+        f = SUBF
     d = ImageDraw.Draw(Image.new('L', (1, 1)))
     sp = d.textlength(' ', font=f)
     ws = [d.textlength(w, font=f) for w in words]
@@ -738,16 +806,18 @@ def draw_icons(fr, dt, size=150):
 _ICON_CACHE = {}
 
 
-def top_band():
+def top_band(brand=''):
     band = np.zeros((300, W, 4), np.uint8); band[:, :, :3] = PAPER
     al = np.ones(300, np.float32); al[230:] = np.linspace(1, 0, 70)
     band[:, :, 3] = (al[:, None] * 255).astype(np.uint8)
     im = Image.fromarray(band)
     logo = Image.open(A + 'logo.png').convert('RGBA'); logo.thumbnail((240, 122))
     im.alpha_composite(logo, (64, 140))
-    d = ImageDraw.Draw(im); f = F(34, 'Bold'); t = 'CHUYỆN DU HỌC'; tw = d.textlength(t, font=f)
-    d.rounded_rectangle((W - 170 - tw - 60, 164, W - 170, 226), radius=31, fill=BLUE)
-    d.text((W - 170 - tw - 30, 172), t, font=f, fill='white')
+    t = str(brand or '').strip()
+    if t:
+        d = ImageDraw.Draw(im); f = cjk_font(34, bold=True) if EL.has_cjk(t) else F(34, 'Bold'); tw = d.textlength(t, font=f)
+        d.rounded_rectangle((W - 170 - tw - 60, 164, W - 170, 226), radius=31, fill=BLUE)
+        d.text((W - 170 - tw - 30, 172), t, font=f, fill='white')
     return np.asarray(im).copy()
 
 
@@ -930,17 +1000,19 @@ class Chapter:
 
 
 # =========================================================== ảnh bìa cho TikTok / Reels / Shorts
-def make_cover(b, title, outpath):
+def make_cover(b, title, outpath, brand=''):
     """Ảnh bìa 9:16. Lưới hồ sơ TikTok chỉ hiện phần giữa 3:4 (y 240..1680), nên chữ và hình đặt gọn trong đó;
     đáy phần đó tối dần để số lượt xem màu trắng đọc rõ."""
     im = Image.fromarray(paper(W, H, seed=7)).convert('RGBA')
     d = ImageDraw.Draw(im)
-    # nhãn chủ đề
+    # nhãn chủ đề (chỉ hiện khi có nhãn kênh hoặc tiêu đề cụ thể)
     t = KB.khong_dau(title + ' ' + b['say'])
-    tag = 'DU HỌC ĐÀI LOAN' if 'dai loan' in t else ('DU HỌC HÀN QUỐC' if ('han quoc' in t or 'topik' in t) else 'CHUYỆN DU HỌC')
+    tag = str(brand or '').strip().upper()
+    if not tag:
+        tag = 'DU HỌC ĐÀI LOAN' if 'dai loan' in t else ('DU HỌC HÀN QUỐC' if ('han quoc' in t or 'topik' in t) else 'VIDEO STUDIO')
     if b.get('image', '').startswith('truong/') or re.search(r'\btap \d+', t):
         tag = 'MỖI NGÀY MỘT TRƯỜNG'
-    f = F(46, 'ExtraBold'); tw = d.textlength(tag, font=f)
+    f = cjk_font(44, bold=True) if EL.has_cjk(tag) else F(46, 'ExtraBold'); tw = d.textlength(tag, font=f)
     d.rounded_rectangle(((W - tw) / 2 - 36, 300, (W + tw) / 2 + 36, 376), radius=38, fill=BLUE)
     d.text(((W - tw) / 2, 310), tag, font=f, fill='white')
     # tiêu đề viết tay thật to
@@ -1054,9 +1126,20 @@ def make(job, outdir):
     blocks = [b for b in d['blocks'] if b['say'] or b['big']]
     if not blocks:
         raise RuntimeError('Kịch bản trống.')
+    cta_big_map = {'en': 'Follow for more!', 'ko': '구독 & 좋아요!', 'ja': 'フォロー＆保存！', 'zh': '关注点赞！', 'vi': 'Theo dõi kênh'}
+    cta_say_map = {
+        'en': 'Like, save, and follow for more videos!',
+        'ko': '좋아요와 저장, 구독을 눌러 다음 이야기를 만나보세요!',
+        'ja': 'いいねと保存、フォローをよろしくお願いします！',
+        'zh': '点赞、收藏并关注我们，获取更多精彩内容！',
+        'vi': 'Thả tim, lưu video và theo dõi kênh để xem thêm nhiều thông tin hữu ích nhé.',
+    }
+    voice_req = job.get('voice') or d.get('voice') or 'auto:nam'
+    lang = EL.detect_lang(voice_req, job.get('script', ''), job.get('lang', ''))
+    brand = str(job.get('brand') or '').strip()
     if not any(b['cta'] for b in blocks):
-        blocks.append({'big': 'Inbox Du Học Hải Dương', 'small': '', 'num': None, 'img': 'logo', 'cta': True,
-                       'say': 'Cần tư vấn, inbox Du Học Hải Dương nhé.'})
+        blocks.append({'big': brand or cta_big_map.get(lang, cta_big_map['vi']), 'small': '', 'num': None, 'img': 'logo', 'cta': True,
+                       'say': cta_say_map.get(lang, cta_say_map['vi'])})
     cta = [b for b in blocks if b['cta']][-1]
     blocks = [b for b in blocks if not b['cta']] + [cta]           # ô kết luôn ở cuối
     used = []
@@ -1073,21 +1156,23 @@ def make(job, outdir):
                 break
             if not b.get('img') and not b.get('kind') and not b['image'].startswith('truong/') and i % 3 == 1:
                 b['image'] = rest.pop(0)
-    log('Số ô:', len(blocks))
+    log('Số ô:', len(blocks), '| Ngôn ngữ:', lang, '| Giọng:', voice_req)
     # ---- giọng đọc
     phone = (job['phone'] if 'phone' in job else DEFAULT_PHONE).strip()
     want_cta = job.get('cta', True)
     last = blocks[-1]
-    if want_cta or phone:                                          # ô kết luôn: Inbox Du Học Hải Dương + hotline
-        if not re.match(r'(?i)\s*(bình luận|comment)\s+\S', last['big']):    # "Bình luận SÙNG HỮU": giữ từ khóa trên bảng
-            last['big'] = 'Inbox Du Học Hải Dương'
+    if want_cta or phone:
+        if brand and not re.match(r'(?i)\s*(bình luận|comment)\s+\S', last['big']):
+            last['big'] = brand
+        elif not last['big']:
+            last['big'] = cta_big_map.get(lang, cta_big_map['vi'])
         last['small'] = phone or last['small']
-    if want_cta:                                                   # tự thêm lời nhắc thả tim / lưu / theo dõi nếu chưa có
+    if want_cta and lang == 'vi':
         low = last['say'].lower()
         if 'theo dõi' not in low and 'thả tim' not in low:
-            last['say'] = last['say'].rstrip() + ' Thả tim, lưu video và theo dõi kênh để biết thêm nhiều thông tin hữu ích nhé.'
-    say_txt = [clean_say(b['say']) for b in blocks]
-    wavs = tts_all(say_txt, job.get('voice') or d.get('voice') or 'auto:nam', work)
+            last['say'] = last['say'].rstrip() + ' ' + cta_say_map['vi']
+    say_txt = [clean_say(b['say'], lang) for b in blocks]
+    wavs = tts_all(say_txt, voice_req, work, lang=lang)
     clips = [trim(read_wav(w)) for w in wavs]
     # ---- chia chương
     main = blocks[:-1]
@@ -1181,7 +1266,7 @@ def make(job, outdir):
         return None
 
     # ---- ghi video
-    TB, BB = top_band(), bottom_band()
+    TB, BB = top_band(brand), bottom_band()
     HAND, HAND_C = load_hand('hand'), load_hand('hand_to')
     out_mp4 = os.path.join(outdir, 'video.mp4')
     n = int(total * FPS)
@@ -1226,7 +1311,7 @@ def make(job, outdir):
     ff.stdin.close(); ff.wait()
     title = d.get('title') or blocks[0]['big']
     try:
-        make_cover(blocks[0], title, os.path.join(outdir, 'bia.jpg'))
+        make_cover(blocks[0], title, os.path.join(outdir, 'bia.jpg'), brand=brand)
     except Exception as e:                                         # bìa lỗi: dùng khung hình trong video
         log('Không vẽ được bìa:', e)
         if cover is not None:

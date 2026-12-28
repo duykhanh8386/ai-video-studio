@@ -55,7 +55,8 @@ canvas#c{width:auto;background:#17130f}#anhs{display:grid;grid-template-columns:
 <section data-b=3><h2>Xem thử rồi dựng phim</h2><p>Bấm nút dưới để máy vẽ mỗi góc quay một hình. Hình đứng yên, chưa có tiếng.</p>
 <button class="toi rong to" id=vethu>Vẽ thử các cảnh</button><p id=thuloi role=status hidden style="margin:10px 0 0;font-weight:600"></p>
 <div id=anhs></div><div id=khungxem hidden></div>
-<div class=hai style="margin-top:12px"><label>Giọng kể<select id=giongke><option value="">Máy tự chọn</option></select></label><label>Nhạc nền<select id=nhac><option value="">Theo kịch bản</option><option value=tram_lang>Trầm lắng</option><option value=nhe_nhang>Nhẹ nhàng</option><option value=tuoi_sang>Tươi sáng</option><option value=tat>Không nhạc</option></select></label></div>
+<div class=hai style="margin-top:12px"><label>Giọng kể / Đa ngôn ngữ<select id=giongke><option value="">Máy tự chọn (VieNeu)</option></select></label><label>Nhạc nền<select id=nhac><option value="">Theo kịch bản</option><option value=tram_lang>Trầm lắng</option><option value=nhe_nhang>Nhẹ nhàng</option><option value=tuoi_sang>Tươi sáng</option><option value=tat>Không nhạc</option></select></label></div>
+<div class=hang style="margin-bottom:10px"><button type=button id=amNgheGiong>▶ Nghe thử giọng AI</button></div><audio id=amVoiceAudio controls hidden style="width:100%;margin-bottom:10px"></audio>
 <button class="chinh rong to" id=go disabled>Dựng phim</button><p style="margin:10px 0 0">Khung dọc cho TikTok, Facebook, YouTube Shorts.</p></section>
 <section data-b=4><h2>Phim của bạn</h2><p class=maytinh>Phim dựng trên máy chủ, tắt trang vẫn chạy tiếp.</p><div id=viec hidden><b id=viect></b><span id=viecs></span><i></i></div><div id=ds><p>Đang tải…</p></div></section>
 </div></main><div id=nhac_ role=status></div>
@@ -140,7 +141,26 @@ const lenhSua=()=>`Hãy đóng vai người đang lướt TikTok, chưa biết g
 async function chep(t,b){let ok=1;try{await navigator.clipboard.writeText(t)}catch{const a=document.createElement('textarea');a.value=t;document.body.append(a);a.select();ok=document.execCommand('copy');a.remove()}const n=b.dataset.n||(b.dataset.n=b.innerHTML);b.textContent=ok?'Đã chép':'Máy không cho chép, hãy thử lại';if(ok)noi('Đã chép. Mở AI rồi dán vào');setTimeout(()=>b.innerHTML=n,2600)}
 $('l2').onclick=async()=>chep(await lenh(),$('l2'));$('l3').onclick=()=>chep(lenhY(),$('l3'));$('l5').onclick=()=>chep(lenhSua(),$('l5'))
 const datChe=k=>{che=GOI[k]?k:'ke';for(const x of $('loai').children)x.setAttribute('aria-pressed',String(x.dataset.k===che));$('ytuong').placeholder=GOI[che];layMau(che).catch(()=>{});doclai()};for(const x of $('loai').children)x.onclick=()=>datChe(x.dataset.k)
-for(const g of['Hải Đăng','Quốc Tuấn','Minh Đức','Thiện Minh','Thanh Bình','Xuân Vĩnh','Phạm Tuyên','Thiền Tâm Đức','Trúc Ly','Ngọc Huyền','Ngọc Linh','Mai Anh','Quỳnh Anh','Đoan Trang'])$('giongke').add(new Option(g,g))
+const gEl=$('giongke')
+const ogAI=document.createElement('optgroup');ogAI.label='ElevenLabs & CapCut Đa ngôn ngữ (EN · KO · JA · VI · ZH)'
+for(const[val,txt]of[
+ ['auto_11labs:en','🇺🇸 Tiếng Anh · Tự phân giọng Nam/Nữ (Adam + Đa vai)'],
+ ['elevenlabs:adam:pNInz6obpgDQGcFmaJgB','🇺🇸 Adam · Kể chuyện Mỹ (ElevenLabs EN)'],
+ ['auto_11labs:ko','🇰🇷 Tiếng Hàn · Tự phân giọng Nam/Nữ (Chang wook + Đa vai)'],
+ ['elevenlabs:ko:ZJCNdZEjYwkOElxugmW2','🇰🇷 Chang wook · Kể chuyện Hàn (ElevenLabs KO)'],
+ ['elevenlabs:ko:v1jVu1Ky28piIPEJqRrm','🇰🇷 KKC RADIO · Bản tin Hàn (ElevenLabs KO)'],
+ ['auto_11labs:ja','🇯🇵 Tiếng Nhật · Tự phân giọng Nam/Nữ (Otani + Đa vai)'],
+ ['elevenlabs:ja:3JDquces8E8bkmvbh6Bc','🇯🇵 Otani · Kể chuyện Nhật (ElevenLabs JA)'],
+ ['auto_11labs:vi','🇻🇳 Tiếng Việt · CapCut Nam/Nữ nhanh'],
+ ['capcut:vi:BV075_streaming','🇻🇳 Thanh Niên Tự Tin · Nam (CapCut VI)'],
+ ['capcut:vi:BV074_streaming','🇻🇳 Cô Gái Hoạt Ngôn · Nữ (CapCut VI)'],
+ ['auto_11labs:zh','🇨🇳 Tiếng Trung · Tự phân giọng Nam/Nữ'],
+])ogAI.append(new Option(txt,val))
+gEl.append(ogAI)
+const ogVN=document.createElement('optgroup');ogVN.label='VieNeu · Tiếng Việt miền Bắc'
+for(const g of['Hải Đăng','Quốc Tuấn','Minh Đức','Thiện Minh','Thanh Bình','Xuân Vĩnh','Phạm Tuyên','Thiền Tâm Đức','Trúc Ly','Ngọc Huyền','Ngọc Linh','Mai Anh','Quỳnh Anh','Đoan Trang'])ogVN.append(new Option(g,g))
+gEl.append(ogVN)
+$('amNgheGiong').onclick=()=>{const v=$('giongke').value;if(!window.laGiongAI(v))return noi('Chọn một giọng ElevenLabs hoặc CapCut để nghe thử ngay.');window.ngheThuGiongAI(v,'',$('amNgheGiong'),$('amVoiceAudio'))}
 // ---- kịch bản
 let kbo=null,hen=0,vong=0;const ph=x=>Math.floor(x/60)+':'+String(Math.floor(x%60)).padStart(2,'0'),tuy=()=>({kieu:che,giongKe:$('giongke').value||null})
 const luu=()=>nho('amweb',JSON.stringify({kb:$('kb').value,y:$('ytuong').value,dai:$('dai').value,che,nhac:$('nhac').value,g:$('giongke').value}))
@@ -168,7 +188,7 @@ const PLAY='<svg viewBox="0 0 24 24"><path d="M5 3l16 9-16 9z"/></svg>',el=(t,c,
 function viec(t,s){$('viec').hidden=!t;$('viect').textContent=t||'';$('viecs').textContent=s||''}
 async function theo(id){clearTimeout(hentt);dangdung=true;$('go').disabled=true;$('go').textContent='Đang dựng một phim';try{const s=await api('/api/am/trangthai/'+id);if(s.state==='xong'||s.state==='loi'){nho('amjob',null);dangdung=false;$('go').disabled=!kbo;$('go').textContent='Dựng phim';viec();if(s.state==='xong'){noi('Phim đã xong');dsphim()}else{viec('Phim chưa dựng được',s.error);$('viec').querySelector('i').hidden=true}return}
  const p=s.since?Math.max(0,Math.round((Date.now()-Date.parse(s.since))/60000)):0;$('viec').querySelector('i').hidden=false;viec(s.state==='cho'?'Đang chờ máy dựng':`Đang dựng phim, đã ${p} phút`,'Bạn có thể tắt trang, lát mở lại vẫn thấy.')}catch(e){viec('Đang dựng phim','Mạng chập chờn, sẽ thử lại.')}hentt=setTimeout(()=>theo(id),9000)}
-$('go').onclick=async()=>{if(!kbo)return;if(kbo.bao.length&&!confirm(`Còn ${kbo.bao.length} chỗ cần xem lại. Vẫn dựng phim?`))return;$('go').disabled=true;try{const d=await api('/api/am/tao',{script:$('kb').value,che,nhac:$('nhac').value,giong_ke:$('giongke').value});nho('amjob',d.id);viec('Đang gửi cho máy dựng','');sang(4);theo(d.id)}catch(e){noi(e.message);$('go').disabled=false}}
+$('go').onclick=async()=>{if(!kbo)return;if(kbo.bao.length&&!confirm(`Còn ${kbo.bao.length} chỗ cần xem lại. Vẫn dựng phim?`))return;$('go').disabled=true;try{const g=$('giongke').value||'';const isAI=/^(elevenlabs:|capcut:|auto_11labs:)/.test(g);const d=await api('/api/am/tao',{script:$('kb').value,che,nhac:$('nhac').value,giong_ke:isAI?'':g,tts_voice:isAI?g:'',tts_lang:isAI?g.split(':')[1]:''});nho('amjob',d.id);viec('Đang gửi cho máy dựng','');sang(4);theo(d.id)}catch(e){noi(e.message);$('go').disabled=false}}
 async function dsphim(){try{if(!window.dsUrl)await new Promise(r=>addEventListener('DOMContentLoaded',r,{once:true}));const{items,an}=await api(window.dsUrl('/api/am/ds')),D=$('ds');DS=items.map(i=>i.title);window.nutCu(D,an,dsphim);D.replaceChildren();if(!items.length)D.innerHTML='<p>Chưa có phim nào trong 2 ngày gần đây. Dựng phim ở bước 3, phim xong sẽ nằm ở đây.</p>'
  for(const i of items){const r=el('div','phim'),g='/am/v/'+i.id,b=el('button','bia');b.setAttribute('aria-label','Xem '+i.title);const m=new Image();m.loading='lazy';m.alt='';m.src=g+'/bia';b.append(m);b.insertAdjacentHTML('beforeend',PLAY);b.onclick=()=>xemTo(g)
  const t=el('div');t.append(el('h4','',i.title),el('small','',ph(i.seconds)+(i.at?' · '+new Date(i.at).toLocaleDateString('vi-VN'):'')));const h=el('div','hang'),a=el('a','nut chinh','Lưu vào máy');a.href=g+'/tai';h.append(a);t.append(h);const mt=i.cau_mat_tieng||[],bao=x=>{const q=el('p','',x);q.style.cssText='color:#b3131f;font-weight:600;margin:8px 0 0';t.append(q)};if(mt.length)bao('Câu bị mất tiếng, cần dựng lại: '+mt.join(' / '));if(i.chua_kiem_giong)bao('Máy chưa kiểm tra được giọng đọc. Hãy nghe lại cả phim trước khi đăng.')

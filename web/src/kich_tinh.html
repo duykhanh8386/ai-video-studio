@@ -67,6 +67,19 @@ h2{font-size:22px;line-height:1.25}p{font-size:15px}.chidt{display:flex}#kb{heig
 <input type=range id=thanh min=0 max=1000 value=0 aria-label="Tua phim"><div class=gio><span id=g1>0:00</span><span id=g2>0:00</span></div>
 <div id=chocanh></div>
 <div class=hai><label>Xuất khung<select id=khung><option value=ca>Dọc và ngang</option><option value=ngang>Ngang (YouTube)</option><option value=doc>Dọc (TikTok)</option></select></label><label>Nhạc nền<select id=nhac><option value=tram_lang>Trầm lắng</option><option value=nhe_nhang>Nhẹ nhàng</option><option value=tuoi_sang>Tươi sáng</option><option value=tat>Không nhạc</option></select></label></div>
+<div class=hang style="margin-bottom:10px;align-items:flex-end"><label style="flex:2;margin:0">Giọng đọc (Đa ngôn ngữ)<select id=ttsVoice>
+<option value="">VieNeu · Tiếng Việt miền Bắc (tự phân vai)</option>
+<option value="auto_11labs:en">🇺🇸 ElevenLabs Tiếng Anh (Adam + Tự phân vai)</option>
+<option value="elevenlabs:adam:pNInz6obpgDQGcFmaJgB">🇺🇸 Adam · Kể chuyện Mỹ (ElevenLabs EN)</option>
+<option value="auto_11labs:ko">🇰🇷 ElevenLabs Tiếng Hàn (Chang wook + Tự phân vai)</option>
+<option value="elevenlabs:ko:ZJCNdZEjYwkOElxugmW2">🇰🇷 Chang wook · Kể chuyện Hàn (ElevenLabs KO)</option>
+<option value="elevenlabs:ko:v1jVu1Ky28piIPEJqRrm">🇰🇷 KKC RADIO · Bản tin Hàn (ElevenLabs KO)</option>
+<option value="auto_11labs:ja">🇯🇵 ElevenLabs Tiếng Nhật (Otani + Tự phân vai)</option>
+<option value="elevenlabs:ja:3JDquces8E8bkmvbh6Bc">🇯🇵 Otani · Kể chuyện Nhật (ElevenLabs JA)</option>
+<option value="auto_11labs:vi">🇻🇳 CapCut Tiếng Việt · Nam/Nữ nhanh</option>
+<option value="capcut:vi:BV075_streaming">🇻🇳 Thanh Niên Tự Tin · Nam (CapCut VI)</option>
+<option value="auto_11labs:zh">🇨🇳 ElevenLabs Tiếng Trung · Tự phân vai</option>
+</select></label><button type=button id=ktNgheGiong style="flex:0 0 auto">▶ Nghe thử</button></div><audio id=ktVoiceAudio controls hidden style="width:100%;margin-bottom:10px"></audio>
 <button class="chinh rong to" id=go disabled>Dựng phim</button><button class=rong id=sangam style="margin-top:10px">Dựng bằng kiểu Anime</button></section>
 <section data-b=4><h2>Phim của bạn</h2><p class=maytinh>Phim dựng trên máy chủ, tắt trang vẫn chạy tiếp.</p><div id=viec hidden><b id=viect></b><span id=viecs></span><i></i></div><div id=ds><p>Đang tải…</p></div></section>
 </div></main><div id=nhac_ role=status></div>
@@ -449,7 +462,7 @@ $('layloi').onclick=async()=>{const u=$('hotlink').value.trim(),b=$('layloi');if
 // ---- kịch bản + xem trước
 DUONG=n=>'/kt/nen/'+n+'.jpg'
 let kbo=null,t=0,chayid=0,ng=0,hen=0
-const luu=()=>{try{localStorage.setItem(DH+'ktweb',JSON.stringify({kb:$('kb').value,dong:$('dong').value,y:$('ytuong').value,dai:$('dai').value,tap:$('tap').value,kieu,khung:$('khung').value,nhac:$('nhac').value}))}catch{}}
+const luu=()=>{try{localStorage.setItem(DH+'ktweb',JSON.stringify({kb:$('kb').value,dong:$('dong').value,y:$('ytuong').value,dai:$('dai').value,tap:$('tap').value,kieu,khung:$('khung').value,nhac:$('nhac').value,tts:$('ttsVoice').value}))}catch{}}
 async function doclai(){luu();const s=$('kb').value;kbo=null;$('bao').replaceChildren();$('suabao').hidden=true;$('thieu').hidden=true
  if(!s.trim()){$('dem').textContent='Chưa có kịch bản';$('go').disabled=true;return}
  let k;try{k=doc(s)}catch(e){$('dem').textContent='Không đọc được kịch bản: '+e.message;return}
@@ -469,7 +482,8 @@ $('khungxem').onclick=()=>{if(chayid)return dungchay();if(!kbo)return noi('Chưa
 $('thanh').oninput=()=>{if(!kbo)return;dungchay();t=$('thanh').value/1000*(TL.T-.05);hinh()}
 for(const x of $('chonk').children)x.onclick=()=>{ng=+x.dataset.n;for(const y of $('chonk').children)y.setAttribute('aria-pressed',String(y===x));hinh()}
 $('sang3').onclick=()=>sang(3);$('sangam').onclick=()=>{try{localStorage.setItem('amchuyen',JSON.stringify({kb:$('kb').value,che:DH||kieu==='ke'?'ke':'duhoc'}))}catch{}location.href='/anime'}
-$('kb').oninput=()=>{clearTimeout(hen);hen=setTimeout(doclai,600)};for(const i of['dong','ytuong','dai','tap','khung','nhac'])$(i).oninput=()=>{nhanTap();luu()}
+$('kb').oninput=()=>{clearTimeout(hen);hen=setTimeout(doclai,600)};for(const i of['dong','ytuong','dai','tap','khung','nhac','ttsVoice'])$(i).oninput=()=>{nhanTap();luu()}
+$('ktNgheGiong').onclick=()=>{const v=$('ttsVoice').value;if(!window.laGiongAI(v))return noi('Chọn một giọng ElevenLabs hoặc CapCut để nghe thử ngay.');window.ngheThuGiongAI(v,'',$('ktNgheGiong'),$('ktVoiceAudio'))}
 $('mau').onclick=async()=>{if($('kb').value.trim()&&!confirm('Thay kịch bản đang có bằng kịch bản mẫu?'))return;$('kb').value=await(await fetch(DH?'/kt/mau_du_hoc.txt':kieu==='ke'?'/kt/mau_ke.txt':'/kt/mau.txt')).text();t=0;doclai()}
 $('dan').onclick=async()=>{try{const s=await navigator.clipboard.readText();$('kb').value=($('kb').value.trimEnd()+'\n\n'+s).trimStart();doclai()}catch{noi('Máy không cho dán tự động. Bấm giữ trong ô rồi chọn Dán')}}
 $('xoa').onclick=()=>{if(confirm('Xóa hết kịch bản trong ô?')){$('kb').value='';doclai()}}
@@ -504,12 +518,12 @@ const PLAY='<svg viewBox="0 0 24 24"><path d="M5 3l16 9-16 9z"/></svg>',el=(t,c,
 function viec(t,s){$('viec').hidden=!t;$('viect').textContent=t||'';$('viecs').textContent=s||''}
 async function theo(id){clearTimeout(hentt);dangdung=true;$('go').disabled=true;$('go').textContent='Đang dựng một phim';try{const s=await api('/api/kt/trangthai/'+id);if(s.state==='xong'||s.state==='loi'){localStorage.removeItem(DH+'ktjob');dangdung=false;$('go').disabled=!$('kb').value.trim();$('go').textContent='Dựng phim';viec();if(s.state==='xong'){noi('Phim đã xong');dsphim()}else{viec('Phim chưa dựng được',s.error);$('viec').querySelector('i').hidden=true}return}
  const p=s.since?Math.max(0,Math.round((Date.now()-Date.parse(s.since))/60000)):0;$('viec').querySelector('i').hidden=false;viec(s.state==='cho'?'Đang chờ máy dựng':`Đang dựng phim, đã ${p} phút`,'Bạn có thể tắt trang, lát mở lại vẫn thấy.')}catch(e){viec('Đang dựng phim','Mạng chập chờn, sẽ thử lại.')}hentt=setTimeout(()=>theo(id),9000)}
-$('go').onclick=async()=>{const k=doc($('kb').value);if(!$('thieu').hidden&&!confirm('Kịch bản chưa có dòng KẾT, có thể còn thiếu phần sau. Vẫn dựng phim?'))return;if(k.bao.length&&!confirm(`Còn ${k.bao.length} chỗ cần xem lại. Vẫn dựng phim?`))return;$('go').disabled=true;try{const d=await api('/api/kt/tao',{script:$('kb').value,khung:$('khung').value,nhac:$('nhac').value,che:DH?'duhoc':''});localStorage.setItem(DH+'ktjob',d.id);viec('Đang gửi cho máy dựng','');sang(4);theo(d.id)}catch(e){noi(e.message);$('go').disabled=false}}
+$('go').onclick=async()=>{const k=doc($('kb').value);if(!$('thieu').hidden&&!confirm('Kịch bản chưa có dòng KẾT, có thể còn thiếu phần sau. Vẫn dựng phim?'))return;if(k.bao.length&&!confirm(`Còn ${k.bao.length} chỗ cần xem lại. Vẫn dựng phim?`))return;$('go').disabled=true;try{const tv=$('ttsVoice').value||'';const d=await api('/api/kt/tao',{script:$('kb').value,khung:$('khung').value,nhac:$('nhac').value,che:DH?'duhoc':'',tts_voice:tv,tts_lang:tv.includes(':')?tv.split(':')[1]:''});localStorage.setItem(DH+'ktjob',d.id);viec('Đang gửi cho máy dựng','');sang(4);theo(d.id)}catch(e){noi(e.message);$('go').disabled=false}}
 async function dsphim(){try{if(!window.dsUrl)await new Promise(r=>addEventListener('DOMContentLoaded',r,{once:true}));const{items:tat,an}=await api(window.dsUrl('/api/kt/ds')),D=$('ds'),items=tat.filter(i=>/^(dh|duhoc)/.test(i.id)===!!DH);if(DH)DS_DH=items.map(i=>i.title);window.nutCu(D,an,dsphim);D.replaceChildren();if(!items.length)D.innerHTML='<p>Chưa có phim nào trong 2 ngày gần đây. Dựng phim ở bước 3, phim xong sẽ nằm ở đây.</p>'
  for(const i of items){const r=el('div','phim'),g='/kt/v/'+i.id,doc_=i.co_doc!==false,b=el('button','bia');b.setAttribute('aria-label','Xem '+i.title);const m=new Image();m.loading='lazy';m.alt='';m.src=g+(doc_?'/bia':'/bia_ngang');b.append(m);b.insertAdjacentHTML('beforeend',PLAY);b.onclick=()=>xemTo(g+(doc_?'':'/ngang'))
  const t=el('div');t.append(el('h4','',i.title),el('small','',ph(i.seconds)+(i.at?' · '+new Date(i.at).toLocaleDateString('vi-VN'):'')));const h=el('div','hang'),L=(n,u,c)=>{const a=el('a','nut '+(c||''),n);a.href=g+u;h.append(a)};if(doc_)L(i.file_ngang?'Lưu dọc':'Lưu vào máy','/tai','chinh');if(i.file_ngang)L(doc_?'Lưu ngang':'Lưu vào máy','/ngang_tai',doc_?'':'chinh');t.append(h);const mt=i.cau_mat_tieng||[],bao=x=>{const q=el('p','',x);q.style.cssText='color:#b3131f;font-weight:600;margin:8px 0 0';t.append(q)};if(mt.length)bao('Câu bị mất tiếng, cần dựng lại: '+mt.join(' / '));if(i.chua_kiem_giong)bao('Máy chưa kiểm tra được giọng đọc. Hãy nghe lại cả phim trước khi đăng.')
  const d=el('details');d.append(el('summary','','Thêm'));if(i.bai){const q=el('div','baichu',i.bai),c=el('button','nho','Chép bài đăng');c.onclick=()=>chep(i.bai,c);d.append(q,c)}const cr=(i.doc_chua_ro||[]).filter(x=>!mt.includes(x));if(cr.length)d.append(el('p','','Nên nghe lại: '+cr.join(' / ')));const h2=el('div','hang');const N=(n,f)=>{const x=el('button','',n);x.onclick=f;h2.append(x)}
  if(doc_&&i.file_ngang)N('Xem bản ngang',()=>xemTo(g+'/ngang'));N('Lưu ảnh bìa',()=>luuVeMay(g+(doc_?'/bia':'/bia_ngang')));N('Mở kịch bản',()=>{if(!$('kb').value.trim()||confirm('Thay kịch bản đang có?')){$('kb').value=i.script;doclai();sang(2)}});N('Xóa phim',async()=>{if(confirm('Xóa phim '+i.title+'? Không lấy lại được.')){await api('/api/kt/xoa',{id:i.id});dsphim()}});d.append(h2);t.append(d);r.append(b,t);D.append(r)}}catch(e){$('ds').textContent=e.message}}
-;(async()=>{let s={};try{s=JSON.parse(localStorage.getItem(DH+'ktweb')||'{}')}catch{}for(const[i,k]of[['dong','dong'],['ytuong','y'],['dai','dai'],['tap','tap'],['khung','khung'],['nhac','nhac']])if(s[k]){$(i).value=s[k];if(i==='dai'){if(!$(i).value)$(i).value=DH?1.5:6;nhanTap()}}if(!$('dong').value)$('dong').selectedIndex=0;nhanTap();if(DH)datKieu('ke');else if(s.kieu)datKieu(s.kieu);$('kb').value=s.kb||await(await fetch(DH?'/kt/mau_du_hoc.txt':'/kt/mau.txt')).text();await doclai();dsphim();const j=localStorage.getItem(DH+'ktjob');if(j)theo(j)})().catch(e=>noi(e.message))
+;(async()=>{let s={};try{s=JSON.parse(localStorage.getItem(DH+'ktweb')||'{}')}catch{}for(const[i,k]of[['dong','dong'],['ytuong','y'],['dai','dai'],['tap','tap'],['khung','khung'],['nhac','nhac'],['ttsVoice','tts']])if(s[k]){$(i).value=s[k];if(i==='dai'){if(!$(i).value)$(i).value=DH?1.5:6;nhanTap()}}if(!$('dong').value)$('dong').selectedIndex=0;nhanTap();if(DH)datKieu('ke');else if(s.kieu)datKieu(s.kieu);$('kb').value=s.kb||await(await fetch(DH?'/kt/mau_du_hoc.txt':'/kt/mau.txt')).text();await doclai();dsphim();const j=localStorage.getItem(DH+'ktjob');if(j)theo(j)})().catch(e=>noi(e.message))
 })()
 </script></html>

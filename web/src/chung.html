@@ -52,6 +52,21 @@ window.luuVeMay=async url=>{const anh=/\/bia(_ngang)?$/.test(url),o=document.cre
  if(duoc&&(APP||/Android/i.test(navigator.userAgent))){h.textContent='Sẵn sàng lưu';p.textContent=APP?(anh?'Bấm nút dưới, rồi chọn "Lưu hình ảnh".':'Bấm nút dưới, rồi chọn "Lưu video". Phim sẽ vào ứng dụng Ảnh.'):'Bấm nút dưới, rồi chọn nơi lưu hoặc ứng dụng muốn gửi.';l.onclick=async()=>{try{await navigator.share({files:[f]});h.textContent='Xong';p.textContent=APP?'Mở ứng dụng Ảnh để xem.':'';l.textContent='Lưu lần nữa'}catch(e){if(e.name!=='AbortError'){h.textContent='Máy không mở được bảng lưu';p.textContent='Bấm lại một lần nữa. Nếu vẫn không được, hãy mở trang bằng Safari.'}}}}
  else{h.textContent='Đã lấy xong';p.textContent='Bấm để lưu tệp vào máy.';l.textContent='Lưu tệp';l.onclick=()=>{const a=document.createElement('a');a.href=URL.createObjectURL(f);a.download=f.name;document.body.append(a);a.click();a.remove();dong()}}}
 window.xemTo=url=>{const o=document.createElement('div');o.className='xemto';const n=document.createElement('button');n.textContent='Đóng';const v=document.createElement(/^data:|\/bia/.test(url)?'img':'video');v.src=url;if(v.tagName==='VIDEO'){v.controls=v.playsInline=v.autoplay=true}n.onclick=()=>{if(v.pause){v.pause();v.removeAttribute('src')}o.remove()};o.append(n,v);document.body.append(o)}
+// ---- nghe thử giọng đọc ElevenLabs / CapCut đa ngôn ngữ trực tiếp trên trình duyệt
+window.laGiongAI=v=>/^(elevenlabs:|capcut:|auto_11labs:)/.test(String(v||''))
+window.taiDanhMucGiongAI=async()=>{if(window._TTS_CAT)return window._TTS_CAT;const r=await fetch('/api/tts/voices');if(!r.ok)throw Error('Không tải được danh sách giọng AI');return window._TTS_CAT=await r.json()}
+window.ngheThuGiongAI=async(voice,text,btn,audio)=>{
+ const old=btn?btn.textContent:'';if(btn){btn.disabled=true;btn.textContent='Đang tạo…'}
+ try{
+  const r=await fetch('/api/tts/preview',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({voice,text:text||''})})
+  if(!r.ok){const d=await r.json().catch(()=>({}));throw Error(d.error||'Lỗi '+r.status)}
+  const blob=await r.blob(),url=URL.createObjectURL(blob)
+  const el=audio||new Audio();if(el.dataset&&el.dataset.prevUrl)try{URL.revokeObjectURL(el.dataset.prevUrl)}catch{}
+  el.src=url;if(el.dataset)el.dataset.prevUrl=url;el.hidden=false;if(el.classList)el.classList.remove('hide')
+  await el.play().catch(()=>{})
+ }catch(e){alert('Không nghe thử được: '+e.message)}
+ finally{if(btn){btn.disabled=false;btn.textContent=old||'▶ Nghe thử'}}
+}
 // chặn mọi link mở thẳng tệp: ứng dụng ở màn hình chính không có nút quay lại
 addEventListener('click',e=>{const a=e.target.closest&&e.target.closest('a[href]');if(!a)return;const h=a.getAttribute('href'),m=h.match(/^\/(?:(?:kc|kt|ph)\/)?v\/[a-z0-9]+(?:\/(tai|bia|bia_ngang|ngang|ngang_tai|1))?$/);if(!m)return;if(/tai$|^1$/.test(m[1]||'')){if(!(APP||/Android/i.test(navigator.userAgent)))return;e.preventDefault();e.stopImmediatePropagation();window.luuVeMay(h)}else{e.preventDefault();e.stopImmediatePropagation();window.xemTo(h)}},true)
 })()

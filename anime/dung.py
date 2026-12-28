@@ -2,6 +2,7 @@
 python anime/dung.py <tên phim> <thư mục ra>                 -> video.mp4
 python anime/dung.py <tên phim> <thư mục ra> xem 1.5 4 9     -> xem.jpg (chụp thử vài giây)"""
 import base64, io, os, subprocess, sys, time
+from pathlib import Path
 O = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(O, '..', 'ke_chuyen'))
 from playwright.sync_api import sync_playwright
 TIENG = {  # nhạc, độ to, tiếng nền [từ, đến, loại], tiếng động [giây, tên, to]
@@ -15,7 +16,7 @@ def main():
         a = ['--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--allow-file-access-from-files', '--force-color-profile=srgb']
         try: b = p.chromium.launch(args=a)
         except Exception: b = p.chromium.launch(args=a, channel='chrome')
-        pg = b.new_page(); loi = []; pg.on('pageerror', lambda e: loi.append(str(e))); pg.goto('file://' + O + '/xem.html'); T = pg.evaluate('t=>nap(t)', ten)
+        pg = b.new_page(); loi = []; pg.on('pageerror', lambda e: loi.append(str(e))); pg.goto(Path(O, 'xem.html').resolve().as_uri()); T = pg.evaluate('t=>nap(t)', ten)
         anh = lambda t: base64.b64decode(pg.evaluate("t=>ve(t).toDataURL('image/jpeg',.93)", t).split(',')[1])
         if len(sys.argv) > 3:
             from PIL import Image

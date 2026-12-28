@@ -36,9 +36,9 @@ jobs:
             ~/.cache/vieneu
             ~/.cache/ms-playwright
           key: kc-models-v1
-      - name: Cai ffmpeg
+      - name: Cai ffmpeg, phong chu
         run: |
-          for i in 1 2 3; do sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg && break; sleep 10; done
+          for i in 1 2 3; do sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-noto-cjk && break; sleep 10; done
       - name: Cai thu vien
         if: steps.venv.outputs.cache-hit != 'true'
         run: |
@@ -52,6 +52,7 @@ jobs:
         env:
           JOB: ${{ inputs.job }}
           SO_LUOT: "2"
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
         run: |
           printf '%s' "$JOB" > job.json
           ~/venv/bin/python -u tong_tai/lam_phim.py job.json out

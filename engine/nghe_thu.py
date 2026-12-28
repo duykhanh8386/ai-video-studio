@@ -7,8 +7,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 from lam_video import FF, clean_say  # noqa: E402
 
-CAU = ('Xin chào, đây là giọng đọc của Du Học Hải Dương. '
-       'Học bổng Bộ Giáo dục Đài Loan hỗ trợ tối đa bốn mươi nghìn Đài tệ mỗi học kỳ. Comment để được tư vấn nhé!')
+CAU = ('Xin chào, đây là bản nghe thử giọng đọc của AI Video Studio. '
+       'Học bổng du học hỗ trợ sinh hoạt phí và học phí mỗi học kỳ. Theo dõi kênh để xem thêm nhé!')
 
 
 def main(out):

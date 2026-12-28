@@ -51,6 +51,7 @@ jobs:
         env:
           JOB: ${{ inputs.job }}
           SO_LUOT: "2"
+          ELEVENLABS_API_KEY: ${{ secrets.ELEVENLABS_API_KEY }}
         run: |
           printf '%s' "$JOB" > job.json
           ~/venv/bin/python -u anime/lam_phim.py --giong job.json tam
