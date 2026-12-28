@@ -12,19 +12,64 @@ Mở trình duyệt tại:
 """
 from __future__ import annotations
 
+import os
+import runpy
+import sys
+
+
+def _maybe_dispatch_embedded_python() -> None:
+    """When frozen (AI_Video_Studio.exe), act as an embedded Python interpreter
+    so child workers spawned via sys.executable run .py scripts or -c code
+    instead of launching another copy of the web server."""
+    if len(sys.argv) <= 1:
+        return
+    flags = {"-u", "-B", "-s", "-S", "-E", "-I"}
+    idx = 1
+    while idx < len(sys.argv) and sys.argv[idx] in flags:
+        idx += 1
+    if idx >= len(sys.argv):
+        return
+    token = sys.argv[idx]
+    if token == "-c" and idx + 1 < len(sys.argv):
+        code = sys.argv[idx + 1]
+        sys.argv = ["-c", *sys.argv[idx + 2 :]]
+        for _stream in (sys.stdout, sys.stderr):
+            if _stream is not None and hasattr(_stream, "reconfigure"):
+                try:
+                    _stream.reconfigure(encoding="utf-8", errors="replace")
+                except Exception:
+                    pass
+        exec(compile(code, "<string>", "exec"), {"__name__": "__main__"})
+        raise SystemExit(0)
+    if token.endswith(".py") and os.path.isfile(token):
+        for _stream in (sys.stdout, sys.stderr):
+            if _stream is not None and hasattr(_stream, "reconfigure"):
+                try:
+                    _stream.reconfigure(encoding="utf-8", errors="replace")
+                except Exception:
+                    pass
+        script_path = os.path.abspath(token)
+        script_dir = os.path.dirname(script_path)
+        if script_dir and script_dir not in sys.path:
+            sys.path.insert(0, script_dir)
+        sys.argv = [script_path, *sys.argv[idx + 1 :]]
+        runpy.run_path(script_path, run_name="__main__")
+        raise SystemExit(0)
+
+
+_maybe_dispatch_embedded_python()
+
 import argparse
 import base64
 import hashlib
 import json
 import mimetypes
-import os
 import random
 import re
 import shutil
 import socket
 import string
 import subprocess
-import sys
 import threading
 import time
 import traceback
@@ -39,15 +84,44 @@ from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent
+if getattr(sys, "frozen", False):
+    _exe_dir = Path(sys.executable).resolve().parent
+    _mei_dir = Path(getattr(sys, "_MEIPASS", _exe_dir)).resolve()
+    ROOT = _exe_dir if (_exe_dir / "web" / "src").is_dir() else _mei_dir
+else:
+    ROOT = Path(__file__).resolve().parent
+
 WEB_SRC = ROOT / "web" / "src"
 ENGINE_DIR = ROOT / "engine"
 ASSETS_DIR = ENGINE_DIR / "assets"
 PH_ENGINE = ROOT / "phim_hay_engine" / "phim3"
 PH_USER_DIR = ROOT / "phim_hay" / "nhan_vat"
 
-# Toàn bộ dữ liệu nặng đặt trong thư mục dự án (ổ D:)
-DATA_DIR = Path(os.environ.get("STUDIO_DATA_DIR", str(ROOT / "local_data"))).resolve()
+
+def _resolve_data_dir(root: Path) -> Path:
+    env_dir = os.environ.get("STUDIO_DATA_DIR", "").strip()
+    if env_dir:
+        return Path(env_dir).resolve()
+    if os.name == "nt" and str(root).upper().startswith("C:") and Path("D:/").exists():
+        cand = Path("D:/AI_Video_Studio_Data")
+        try:
+            cand.mkdir(parents=True, exist_ok=True)
+            return cand.resolve()
+        except OSError:
+            pass
+    local_cand = root / "local_data"
+    try:
+        local_cand.mkdir(parents=True, exist_ok=True)
+        return local_cand.resolve()
+    except OSError:
+        fallback = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "AI_Video_Studio_Data"
+        fallback.mkdir(parents=True, exist_ok=True)
+        return fallback.resolve()
+
+
+# Toàn bộ dữ liệu nặng đặt trong thư mục dự án (ưu tiên ổ D: nếu app cài trên ổ C:)
+DATA_DIR = _resolve_data_dir(ROOT)
+BIN_DIR = DATA_DIR / "bin"
 RENDERS_DIR = DATA_DIR / "renders"
 NGHETHU_DIR = DATA_DIR / "nghe_thu"
 TTS_CACHE_DIR = DATA_DIR / "tts_preview_cache"
@@ -56,8 +130,38 @@ HF_CACHE_DIR = DATA_DIR / "hf_cache"
 VIENEU_CACHE_DIR = DATA_DIR / "vieneu_cache"
 TMP_DIR = DATA_DIR / "tmp"
 
-for _d in (DATA_DIR, RENDERS_DIR, NGHETHU_DIR, TTS_CACHE_DIR, PH_DATA_DIR, HF_CACHE_DIR, VIENEU_CACHE_DIR, TMP_DIR):
+for _d in (DATA_DIR, BIN_DIR, RENDERS_DIR, NGHETHU_DIR, TTS_CACHE_DIR, PH_DATA_DIR, HF_CACHE_DIR, VIENEU_CACHE_DIR, TMP_DIR):
     _d.mkdir(parents=True, exist_ok=True)
+
+
+def ensure_ffmpeg_on_path() -> str:
+    """Ensure `ffmpeg` is directly callable on PATH, using bundled imageio_ffmpeg if missing."""
+    bin_str = str(BIN_DIR)
+    cur_path = os.environ.get("PATH", "")
+    parts = [p for p in cur_path.split(os.pathsep) if p]
+    if bin_str not in parts:
+        os.environ["PATH"] = bin_str + (os.pathsep + cur_path if cur_path else "")
+    found = shutil.which("ffmpeg")
+    if not found:
+        try:
+            import imageio_ffmpeg
+
+            src = Path(imageio_ffmpeg.get_ffmpeg_exe())
+            if src.is_file():
+                dst = BIN_DIR / ("ffmpeg.exe" if os.name == "nt" else "ffmpeg")
+                if (not dst.is_file()) or (dst.stat().st_size != src.stat().st_size):
+                    shutil.copy2(src, dst)
+                    if os.name != "nt":
+                        os.chmod(dst, 0o755)
+        except Exception:
+            pass
+        found = shutil.which("ffmpeg")
+    if found:
+        os.environ.setdefault("FFMPEG", found)
+    return found or ""
+
+
+FFMPEG_EXE = ensure_ffmpeg_on_path()
 
 if str(ENGINE_DIR) not in sys.path:
     sys.path.insert(0, str(ENGINE_DIR))
@@ -114,8 +218,8 @@ def safe_name(name: str) -> str:
 
 
 def child_env(extra: dict | None = None) -> dict:
+    ff = ensure_ffmpeg_on_path() or shutil.which("ffmpeg") or FFMPEG_EXE
     env = dict(os.environ)
-    ff = shutil.which("ffmpeg")
     env.update({
         "PYTHONIOENCODING": "utf-8",
         "PYTHONUTF8": "1",
@@ -1231,6 +1335,7 @@ def main() -> None:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8788)
     parser.add_argument("--open", action="store_true", help="Tự mở trình duyệt")
+    parser.add_argument("--no-open", action="store_true", help="Không tự mở trình duyệt")
     args = parser.parse_args()
 
     # Keep stdout/stderr safe on Windows cp1252 console
@@ -1240,6 +1345,23 @@ def main() -> None:
         except Exception:
             pass
 
+    ensure_ffmpeg_on_path()
+    should_open = (not args.no_open) and (args.open or bool(getattr(sys, "frozen", False)))
+
+    # Reuse existing instance if AI Video Studio is already running on the target port
+    existing_url = f"http://{args.host}:{args.port}"
+    try:
+        with urllib.request.urlopen(f"{existing_url}/api/local-info", timeout=1.2) as r:
+            if r.status == 200:
+                info = json.loads(r.read().decode("utf-8", errors="replace"))
+                if isinstance(info, dict) and info.get("mode") == "local":
+                    print(f"AI Video Studio dang chay san tai {existing_url}", flush=True)
+                    if should_open:
+                        webbrowser.open(existing_url)
+                    return
+    except Exception:
+        pass
+
     port = find_free_port(args.port)
     srv = ThreadingHTTPServer((args.host, port), StudioHandler)
     url = f"http://{args.host}:{port}"
@@ -1247,11 +1369,11 @@ def main() -> None:
     print(f"  AI Video Studio Local Web App dang chay!", flush=True)
     print(f"  Dia chi : {url}", flush=True)
     print(f"  Du lieu : {DATA_DIR}", flush=True)
-    print(f"  FFmpeg  : {shutil.which('ffmpeg') or 'CHUA CO'}", flush=True)
+    print(f"  FFmpeg  : {shutil.which('ffmpeg') or FFMPEG_EXE or 'CHUA CO'}", flush=True)
     print("  Che do  : Ve tay (/) | Ke chuyen (/ke-chuyen) | Anime (/anime)", flush=True)
     print("            Kich tinh (/kich-tinh) | Phim Hay (/phim-hay)", flush=True)
     print("=" * 60, flush=True)
-    if args.open:
+    if should_open:
         threading.Timer(0.8, lambda: webbrowser.open(url)).start()
     try:
         srv.serve_forever()

@@ -16,10 +16,16 @@ def mo(p):
     if mesa: a += ['--use-angle=vulkan', '--enable-features=Vulkan', '--disable-vulkan-surface', '--disable-accelerated-2d-canvas']; mt.update(VK_ICD_FILENAMES=mesa[0], VK_DRIVER_FILES=mesa[0])   # Mesa vẽ nhanh hơn SwiftShader 20 đến 50 lần
     elif os.name != 'nt': a += ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']
     b = None
-    for kw in ({'args': a, 'env': mt}, {'args': a, 'env': mt, 'channel': 'chrome'}, {'args': a + ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'], 'env': mt, 'channel': 'chrome'}):
+    for kw in (
+        {'args': a, 'env': mt},
+        {'args': a, 'env': mt, 'channel': 'chrome'},
+        {'args': a, 'env': mt, 'channel': 'msedge'},
+        {'args': a + ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'], 'env': mt, 'channel': 'chrome'},
+        {'args': a + ['--use-angle=swiftshader', '--enable-unsafe-swiftshader'], 'env': mt, 'channel': 'msedge'},
+    ):
         try: b = p.chromium.launch(**kw); break
         except Exception: continue
-    if b is None: raise RuntimeError('Không khởi động được trình duyệt Chromium/Chrome để vẽ Anime.')
+    if b is None: raise RuntimeError('Không khởi động được trình duyệt Chromium/Chrome/Edge để vẽ Anime.')
     pg = b.new_page(); pg.set_default_timeout(0); loi = []; pg.on('pageerror', lambda e: loi.append(str(e))); pg.goto(Path(O, 'phim.html').resolve().as_uri()); pg.evaluate('san()'); return b, pg, loi
 DOC = "([s,o])=>{window.kb=docKB(s,o);return{ten:kb.ten,kieu:kb.kieu,nhac:kb.nhac,loi:kb.loi,bao:kb.bao,bai:kb.bai,canh:kb.canh.length}}"
 def tuy(job): return {'kieu': job.get('che', ''), 'giongKe': job.get('giong_ke') or None}

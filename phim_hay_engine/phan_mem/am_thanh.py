@@ -60,7 +60,7 @@ def nhac(kieu, dai):
     """Nhạc nền tự tạo. kieu: căng thẳng / bí ẩn / ấm áp / buồn"""
     tep = os.path.join(GOC, "nhac", {"căng thẳng": "cang_thang", "bí ẩn": "bi_an", "ấm áp": "am_ap", "buồn": "buon"}.get(kieu, kieu) + ".mp3")
     if os.path.exists(tep):
-        raw = subprocess.run(["ffmpeg", "-loglevel", "error", "-i", tep, "-f", "f32le", "-ac", "1", "-ar", str(SR), "-"], capture_output=True).stdout
+        raw = subprocess.run([os.environ.get("FFMPEG", "ffmpeg"), "-loglevel", "error", "-i", tep, "-f", "f32le", "-ac", "1", "-ar", str(SR), "-"], capture_output=True).stdout
         y = np.frombuffer(raw, np.float32)
         if len(y) == 0: return np.zeros(int(dai * SR), np.float32)
         y = np.tile(y, int(dai * SR / len(y)) + 1)[:int(dai * SR)]

@@ -11,8 +11,11 @@ from playwright.sync_api import sync_playwright
 FF = D.FF; FPS = 30
 def mo(p, script):
     a = ['--allow-file-access-from-files', '--force-color-profile=srgb']
-    try: b = p.chromium.launch(args=a)
-    except Exception: b = p.chromium.launch(args=a, channel='chrome')
+    b = None
+    for kw in ({'args': a}, {'args': a, 'channel': 'chrome'}, {'args': a, 'channel': 'msedge'}):
+        try: b = p.chromium.launch(**kw); break
+        except Exception: continue
+    if b is None: raise RuntimeError('Không khởi động được trình duyệt Chromium/Chrome/Edge để dựng phim.')
     pg = b.new_page(); loi = []; pg.on('pageerror', lambda e: loi.append(str(e))); pg.goto(Path(O, 'may.html').resolve().as_uri())
     try: pg.evaluate('d=>themNoi(d)', json.load(open(os.path.join(O, '..', 'ke_chuyen', 'nen', '_them.json'), encoding='utf-8')))   # hình nền tự tải lên
     except FileNotFoundError: pass

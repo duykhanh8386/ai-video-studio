@@ -17,8 +17,11 @@ kb = json.load(open(f'{O}/{tap}.json', encoding='utf-8')); gd = f'{O}/giong_{tap
 giong = [D.doc_wav(f'{gd}/{i:02d}.wav') if os.path.exists(f'{gd}/{i:02d}.wav') else (np.sin(np.arange(int(D.SR * len(l['loi'].split()) / 4.2)) * .02) * .15).astype(np.float32) for i, l in enumerate(kb['loi'])]
 with sync_playwright() as p:
     a = ['--allow-file-access-from-files', '--force-color-profile=srgb']
-    try: b = p.chromium.launch(args=a)
-    except Exception: b = p.chromium.launch(args=a, channel='chrome')
+    b = None
+    for kw in ({'args': a}, {'args': a, 'channel': 'chrome'}, {'args': a, 'channel': 'msedge'}):
+        try: b = p.chromium.launch(**kw); break
+        except Exception: continue
+    if b is None: raise RuntimeError('Không khởi động được trình duyệt Chromium/Chrome/Edge để dựng phim.')
     pg = b.new_page(); loi = []; pg.on('pageerror', lambda e: loi.append(str(e))); pg.goto('file://' + O + '/phim.html'); pg.evaluate('nap()')
     tl = pg.evaluate('([k,d])=>dung(k,d)', [kb, [len(x) / D.SR for x in giong]])
     tl['shots'] = []; w, env = D.tron_tieng(tl, giong, 'tuoi_sang', 46, out); pg.evaluate('e=>{ENV=e}', env)
@@ -33,8 +36,10 @@ with sync_playwright() as p:
             if len(sys.argv) > 4 and str(i) in sys.argv[4].split(','): im.save(f'{out}/k{i}.jpg')
             S.paste(im.resize((216, 384)), (i % 10 * 216, i // 10 * 384))
         S.save(f'{out}/xem.jpg'); print(loi); sys.exit()
-    t0 = time.time(); n = int(tl['T'] * 30); f = subprocess.Popen(['ffmpeg', '-v', 'error', '-y', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', '30', '-i', '-', '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-c:v', 'libx264', '-crf', '19', '-preset', 'veryfast', f'{out}/hinh.mp4'], stdin=subprocess.PIPE)
+    ff = os.environ.get('FFMPEG', 'ffmpeg')
+    t0 = time.time(); n = int(tl['T'] * 30); f = subprocess.Popen([ff, '-v', 'error', '-y', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', '30', '-i', '-', '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-c:v', 'libx264', '-crf', '19', '-preset', 'veryfast', f'{out}/hinh.mp4'], stdin=subprocess.PIPE)
     for i in range(0, n, 10):
         for u in pg.evaluate("([a,n])=>{const r=[];for(let i=a;i<n;i++){ve(i/30);r.push(C.toDataURL('image/jpeg',.92))}return r}", [i, min(n, i + 10)]): f.stdin.write(base64.b64decode(u.split(',')[1]))
     f.stdin.close(); assert f.wait() == 0 and not loi, loi; print('hình', round(time.time() - t0), 's')
-subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', f'{out}/hinh.mp4', '-i', w, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-af', 'loudnorm=I=-15:TP=-1.5', '-ar', '44100', '-c:a', 'aac', '-b:a', '160k', '-shortest', '-movflags', '+faststart', f'{out}/video.mp4'], check=True)
+ff = os.environ.get('FFMPEG', 'ffmpeg')
+subprocess.run([ff, '-v', 'error', '-y', '-i', f'{out}/hinh.mp4', '-i', w, '-map', '0:v', '-map', '1:a', '-c:v', 'copy', '-af', 'loudnorm=I=-15:TP=-1.5', '-ar', '44100', '-c:a', 'aac', '-b:a', '160k', '-shortest', '-movflags', '+faststart', f'{out}/video.mp4'], check=True)

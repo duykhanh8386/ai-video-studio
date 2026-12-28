@@ -8,3 +8,10 @@ job.json
 /local_data/
 __pycache__/
 *.pyc
+
+# PyInstaller & Inno Setup build outputs
+/build/
+/dist/
+/dist_release/
+*.spec
+/engine/assets/app_icon.ico

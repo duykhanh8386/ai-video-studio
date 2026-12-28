@@ -15,8 +15,11 @@ def main():
     with sync_playwright() as p:
         a = ['--ignore-gpu-blocklist', '--allow-file-access-from-files', '--force-color-profile=srgb']
         if os.name != 'nt': a += ['--use-angle=swiftshader', '--enable-unsafe-swiftshader']
-        try: b = p.chromium.launch(args=a)
-        except Exception: b = p.chromium.launch(args=a, channel='chrome')
+        b = None
+        for kw in ({'args': a}, {'args': a, 'channel': 'chrome'}, {'args': a, 'channel': 'msedge'}):
+            try: b = p.chromium.launch(**kw); break
+            except Exception: continue
+        if b is None: raise RuntimeError('Không khởi động được trình duyệt Chromium/Chrome/Edge để vẽ Anime.')
         pg = b.new_page(); loi = []; pg.on('pageerror', lambda e: loi.append(str(e))); pg.goto(Path(O, 'xem.html').resolve().as_uri()); T = pg.evaluate('t=>nap(t)', ten)
         anh = lambda t: base64.b64decode(pg.evaluate("t=>ve(t).toDataURL('image/jpeg',.93)", t).split(',')[1])
         if len(sys.argv) > 3:
@@ -24,12 +27,14 @@ def main():
             I = [Image.open(io.BytesIO(anh(float(t)))).resize((540, 960), Image.LANCZOS) for t in sys.argv[4:]]; S = Image.new('RGB', (540 * len(I), 960))
             for i, m in enumerate(I): S.paste(m, (540 * i, 0))
             S.save(f'{out}/xem.jpg', quality=90); print(loi); return
-        f = subprocess.Popen(['ffmpeg', '-v', 'error', '-y', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', str(FPS), '-i', '-', '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-c:v', 'libx264', '-crf', '19', '-preset', 'veryfast', f'{out}/hinh.mp4'], stdin=subprocess.PIPE); t0 = time.time(); n = int(T * FPS)
+        ff = os.environ.get('FFMPEG', 'ffmpeg')
+        f = subprocess.Popen([ff, '-v', 'error', '-y', '-f', 'image2pipe', '-c:v', 'mjpeg', '-framerate', str(FPS), '-i', '-', '-vf', 'scale=out_color_matrix=bt709:out_range=tv,format=yuv420p', '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709', '-c:v', 'libx264', '-crf', '19', '-preset', 'veryfast', f'{out}/hinh.mp4'], stdin=subprocess.PIPE); t0 = time.time(); n = int(T * FPS)
         for i in range(n):
             f.stdin.write(anh(i / FPS))
             if i % 48 == 0: print(i, n, round(time.time() - t0), flush=True)
         f.stdin.close(); assert f.wait() == 0 and not loi, loi
     import dung_phim as D
     nhac, vol, canh, am = TIENG[ten]; w, _ = D.tron_tieng(dict(T=T, noi=[], shots=[], am=[dict(t=a, ten=b, to=c) for a, b, c in am], canh=[dict(t0=a, t1=b, amb=c) for a, b, c in canh]), [], nhac, vol, out)
-    subprocess.run(['ffmpeg', '-v', 'error', '-y', '-i', f'{out}/hinh.mp4', '-i', w, '-map', '0:v', '-map', '1:a', '-af', 'loudnorm=I=-15:TP=-1.5', '-ar', '44100', '-c:a', 'aac', '-b:a', '160k', '-shortest', '-c:v', 'copy', '-movflags', '+faststart', f'{out}/video.mp4'], check=True); print('xong')
+    ff = os.environ.get('FFMPEG', 'ffmpeg')
+    subprocess.run([ff, '-v', 'error', '-y', '-i', f'{out}/hinh.mp4', '-i', w, '-map', '0:v', '-map', '1:a', '-af', 'loudnorm=I=-15:TP=-1.5', '-ar', '44100', '-c:a', 'aac', '-b:a', '160k', '-shortest', '-c:v', 'copy', '-movflags', '+faststart', f'{out}/video.mp4'], check=True); print('xong')
 main()

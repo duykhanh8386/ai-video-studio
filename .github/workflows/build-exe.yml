@@ -1,0 +1,202 @@
+name: Build Windows EXE & Release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+    paths:
+      - 'local_server.py'
+      - 'build_exe.py'
+      - 'installer.iss'
+      - '.github/workflows/build-exe.yml'
+      - 'web/**'
+      - 'engine/**'
+      - 'ke_chuyen/**'
+      - 'anime/**'
+      - 'tong_tai/**'
+      - 'phim_hay_engine/**'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version (e.g. 1.0.0)'
+        required: false
+        default: '1.0.0'
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows-exe:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Determine release version
+        id: meta
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ver = ''
+          if ('${{ github.event_name }}' -eq 'workflow_dispatch' -and '${{ github.event.inputs.version }}' -ne '') {
+            $ver = '${{ github.event.inputs.version }}'.Trim().TrimStart('v')
+          } elseif ('${{ github.ref }}' -like 'refs/tags/v*') {
+            $ver = '${{ github.ref_name }}'.Trim().TrimStart('v')
+          } else {
+            $ver = '1.0.0'
+          }
+          if (-not $ver) { $ver = '1.0.0' }
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Release version: v$ver"
+
+      - name: Setup Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: 'pip'
+
+      - name: Install build & runtime dependencies
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python -m pip install --upgrade pip pyinstaller
+          python -m pip install pillow numpy scipy scikit-image opencv-python-headless imageio-ffmpeg playwright qrcode piper-tts==1.9.2 faster-whisper "sea-g2p>=0.9.1" "onnxruntime>=1.20.0,<2" soundfile soxr "kaldi-native-fbank>=1.20" "tokenizers>=0.21,<0.23" "huggingface-hub>=0.30,<1.0" PyYAML "librosa>=0.11.0" requests aiohttp tqdm
+          python -m pip install --no-deps vieneu==3.8.7
+          if ($LASTEXITCODE -ne 0) { throw "pip install failed with exit code $LASTEXITCODE" }
+
+      - name: Build PyInstaller bundle (dist/AI_Video_Studio)
+        env:
+          APP_VERSION: ${{ steps.meta.outputs.version }}
+          GITHUB_SHA: ${{ github.sha }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          python build_exe.py
+          if ($LASTEXITCODE -ne 0) { throw "build_exe.py failed with exit code $LASTEXITCODE" }
+
+      - name: Smoke-test built AI_Video_Studio.exe
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $exe = (Resolve-Path 'dist\AI_Video_Studio\AI_Video_Studio.exe').Path
+
+          Write-Host '--- Test A: Embedded -c dispatcher & core imports + Playwright ---'
+          $code = @(
+            'import os, sys'
+            'sys.path.insert(0, os.path.abspath(r"dist\AI_Video_Studio\engine"))'
+            'import PIL, cv2, numpy, scipy, skimage, imageio_ffmpeg, playwright.sync_api, piper_tts, faster_whisper, vieneu, elevenlabs_tts'
+            'cat = elevenlabs_tts.load_catalog()'
+            'n = len(cat.get("voices", []))'
+            'print("VOICES_COUNT:", n)'
+            'assert n >= 100, f"Expected >=100 voices, got {n}"'
+            'print("FFMPEG_BIN:", imageio_ffmpeg.get_ffmpeg_exe())'
+            'from playwright.sync_api import sync_playwright'
+            'with sync_playwright() as p:'
+            '    b = None'
+            '    for kw in ({}, {"channel": "chrome"}, {"channel": "msedge"}):'
+            '        try:'
+            '            b = p.chromium.launch(**kw)'
+            '            print("PLAYWRIGHT_OK:", kw or "bundled")'
+            '            break'
+            '        except Exception as e:'
+            '            print("PLAYWRIGHT_TRY_FAIL:", kw, type(e).__name__)'
+            '    assert b is not None, "No Chromium/Chrome/Edge available"'
+            '    pg = b.new_page()'
+            '    assert pg.evaluate("21 * 2") == 42'
+            '    b.close()'
+            'print("SMOKE_A_OK")'
+          ) -join "`n"
+          & $exe -u -c $code
+          if ($LASTEXITCODE -ne 0) { throw "Smoke Test A failed with exit $LASTEXITCODE" }
+
+          Write-Host '--- Test B: Live server startup & HTTP route checks ---'
+          $testData = Join-Path $PWD 'smoke_local_data'
+          $env:STUDIO_DATA_DIR = $testData
+          $proc = Start-Process -FilePath $exe -ArgumentList '--no-open','--port','8788' -PassThru -WindowStyle Hidden
+          try {
+            $ready = $false
+            for ($i = 0; $i -lt 30; $i++) {
+              Start-Sleep -Seconds 1
+              try {
+                $info = Invoke-RestMethod -Uri 'http://127.0.0.1:8788/api/local-info' -TimeoutSec 2
+                if ($info.mode -eq 'local') {
+                  Write-Host "LOCAL_INFO: $($info | ConvertTo-Json -Compress)"
+                  if (-not $info.ffmpeg) { throw 'Expected ffmpeg=true in /api/local-info' }
+                  $ready = $true
+                  break
+                }
+              } catch {}
+            }
+            if (-not $ready) { throw 'Server did not become ready in time' }
+            foreach ($route in @('/', '/ke-chuyen', '/anime', '/kich-tinh', '/phim-hay')) {
+              $resp = Invoke-WebRequest -Uri "http://127.0.0.1:8788$route" -UseBasicParsing -TimeoutSec 5
+              Write-Host "ROUTE $route -> HTTP $($resp.StatusCode)"
+              if ($resp.StatusCode -ne 200) { throw "Route $route returned $($resp.StatusCode)" }
+            }
+            Write-Host 'SMOKE_B_OK'
+          } finally {
+            if ($proc -and -not $proc.HasExited) {
+              Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+            }
+            Remove-Item -Recurse -Force $testData -ErrorAction SilentlyContinue
+          }
+
+      - name: Package Windows Setup EXE (Inno Setup) & Portable ZIP
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ver = '${{ steps.meta.outputs.version }}'
+          New-Item -ItemType Directory -Force -Path 'dist_release' | Out-Null
+
+          $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $iscc)) {
+            throw "Inno Setup 6 compiler not found at $iscc"
+          }
+          & $iscc "/DMyAppVersion=$ver" 'installer.iss'
+          if ($LASTEXITCODE -ne 0) { throw "ISCC.exe failed with exit code $LASTEXITCODE" }
+
+          $zipPath = "dist_release\AI-Video-Studio-Portable-$ver.zip"
+          if (Test-Path $zipPath) { Remove-Item -Force $zipPath }
+          7z a -tzip -mx=5 $zipPath '.\dist\AI_Video_Studio\*'
+          if ($LASTEXITCODE -ne 0) { throw "7z failed with exit code $LASTEXITCODE" }
+
+          $setupPath = "dist_release\AI-Video-Studio-Setup-$ver.exe"
+          foreach ($f in @($setupPath, $zipPath)) {
+            if (-not (Test-Path $f)) { throw "Missing release file: $f" }
+            $mb = [math]::Round((Get-Item $f).Length / 1MB, 1)
+            Write-Host "ARTIFACT: $f ($mb MB)"
+            if ($mb -le 50 -or $mb -ge 1900) {
+              throw "Unexpected release file size for $f ($mb MB; expected 50-1900 MB)"
+            }
+          }
+
+      - name: Upload Windows EXE Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: AI-Video-Studio-Windows-EXE
+          path: |
+            dist_release/AI-Video-Studio-Setup-*.exe
+            dist_release/AI-Video-Studio-Portable-*.zip
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.meta.outputs.version }}
+          name: AI Video Studio v${{ steps.meta.outputs.version }} (Windows EXE)
+          make_latest: 'true'
+          body: |
+            ## AI Video Studio v${{ steps.meta.outputs.version }} — Windows 64-bit
+
+            - **Bộ cài đặt 1 chạm (`AI-Video-Studio-Setup-${{ steps.meta.outputs.version }}.exe`)**: Tải về bấm đúp cài đặt, không cần quyền Admin, tự chọn ổ `D:\AI Video Studio` (nếu có ổ `D:`) để giữ sạch ổ `C:`, tạo icon **AI Video Studio** trên Desktop & Start Menu và tự mở app khi cài xong.
+            - **Bản Portable giải nén chạy ngay (`AI-Video-Studio-Portable-${{ steps.meta.outputs.version }}.zip`)**: Giải nén và bấm đúp `AI_Video_Studio.exe`.
+
+            ### Tính năng có sẵn
+            - Đầy đủ **5 chế độ video**: Vẽ tay (`/`), Kể chuyện Người que (`/ke-chuyen`), Phim Anime (`/anime`), Kịch tính (`/kich-tinh`), Phim Hay 2D (`/phim-hay`).
+            - Hơn **120 giọng đọc đa ngôn ngữ** (ElevenLabs Adam & EN/KO/JA/ZH, CapCut VI, VieNeu, Piper) có nút nghe thử trực tiếp.
+            - Tích hợp sẵn **FFmpeg** bên trong (không cần cài thêm FFmpeg).
+            - Tự động dùng **Google Chrome** hoặc **Microsoft Edge** có sẵn trên Windows 10/11 để dựng cảnh (không cần tải thêm trình duyệt).
+            - Bấm đúp `AI_Video_Studio.exe` tự mở trình duyệt tại `http://127.0.0.1:8788` (tự tái sử dụng phiên đang chạy nếu mở lần 2).
+          files: |
+            dist_release/AI-Video-Studio-Setup-*.exe
+            dist_release/AI-Video-Studio-Portable-*.zip
+          draft: false
+          prerelease: false

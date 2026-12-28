@@ -262,8 +262,11 @@ def tron_tieng(tl, giong, nhac, vol, work):
 # ---------------- dựng hình ----------------
 def mo_trang(p):
     args = ['--allow-file-access-from-files', '--force-color-profile=srgb']
-    try: b = p.chromium.launch(args=args)
-    except Exception: b = p.chromium.launch(args=args, channel='chrome')
+    b = None
+    for kw in ({'args': args}, {'args': args, 'channel': 'chrome'}, {'args': args, 'channel': 'msedge'}):
+        try: b = p.chromium.launch(**kw); break
+        except Exception: continue
+    if b is None: raise RuntimeError('Không khởi động được trình duyệt Chromium/Chrome/Edge để dựng phim.')
     pg = b.new_page(); loi = []; pg.on('pageerror', lambda e: loi.append(str(e))); pg.goto(Path(HERE, 'dung.html').resolve().as_uri())
     pg.evaluate("Promise.all([500,600,700,800].map(w=>Promise.all([document.fonts.load(w+' 40px \"KC Chu\"','Ắ'),document.fonts.load(w+' 40px \"KC Than\"','Ắ')])).concat([document.fonts.load('40px \"KC Tay\"','Ắ')]))"); return b, pg, loi
 
